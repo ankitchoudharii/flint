@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Flint is a browser: it must be able to load plain http:// sites the user chooses
+  to visit, exactly like Chrome or Firefox do. Privacy hardening (HTTPS upgrade,
+  blocking third-party cookies, stripping tracking params) is enforced by the Rust
+  privacy engine at the request level, not by banning cleartext at the transport
+  layer. Only the system trust anchor set is trusted; no user-installed CA policy
+  is loosened here.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

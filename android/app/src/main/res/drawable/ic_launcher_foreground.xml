@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A struck spark: four-point flint spark, centred in the adaptive-icon safe zone. -->
+    <path
+        android:fillColor="#FFA726"
+        android:pathData="M54,25 L60.5,47.5 L83,54 L60.5,60.5 L54,83 L47.5,60.5 L25,54 L47.5,47.5 Z" />
+    <path
+        android:fillColor="#FFD08A"
+        android:pathData="M54,40 L57,51 L68,54 L57,57 L54,68 L51,57 L40,54 L51,51 Z" />
+</vector>

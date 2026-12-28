@@ -1,0 +1,5 @@
+<resources>
+    <!-- Adaptive launcher icon -->
+    <color name="ic_launcher_background">#161A21</color>
+    <color name="flint_spark">#FFA726</color>
+</resources>

@@ -1,0 +1,122 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build signed arm64 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Rust (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK + platform + build-tools
+        run: |
+          set -euo pipefail
+          SDKMGR="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)"
+          if [ -z "$SDKMGR" ]; then echo "sdkmanager not found" >&2; exit 1; fi
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "NDK installed at $ANDROID_HOME/ndk/27.0.12077973"
+
+      - name: Build Rust core (.so) with cargo-ndk
+        env:
+          CARGO_NDK_PLATFORM: "34"
+        run: |
+          set -euo pipefail
+          cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release --lib flint_core
+          echo "--- jniLibs contents ---"
+          find android/app/src/main/jniLibs -type f -exec ls -lh {} \;
+
+      - name: Point Gradle at the SDK
+        run: echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+
+      - name: Set up Gradle
+        run: |
+          set -euo pipefail
+          curl -sSL https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /opt
+          echo "/opt/gradle-8.11.1/bin" >> "$GITHUB_PATH"
+
+      - name: Decode signing key (optional)
+        env:
+          KS_B64: ${{ secrets.FLINT_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.FLINT_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FLINT_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.FLINT_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/flint.jks"
+            {
+              echo "FLINT_KEYSTORE=$RUNNER_TEMP/flint.jks"
+              echo "FLINT_STORE_PASSWORD=$STORE_PASS"
+              echo "FLINT_KEY_ALIAS=$KEY_ALIAS"
+              echo "FLINT_KEY_PASSWORD=$KEY_PASS"
+            } >> "$GITHUB_ENV"
+            echo "Signing with provided keystore."
+          else
+            echo "No FLINT_KEYSTORE_BASE64 secret; release APK will be debug-signed (sideload OK)."
+          fi
+
+      - name: Assemble release APK
+        working-directory: android
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Collect artifact
+        id: collect
+        run: |
+          set -euo pipefail
+          SRC="$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)"
+          if [ -z "$SRC" ]; then echo "no apk produced" >&2; exit 1; fi
+          VERSION="$(grep -m1 'versionName' android/app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')"
+          DEST="flint-v${VERSION}-arm64.apk"
+          cp "$SRC" "$DEST"
+          echo "apk=$DEST" >> "$GITHUB_OUTPUT"
+          echo "## Flint APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "- File: \`$DEST\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Size: $(du -h "$DEST" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- SHA-256: \`$(sha256sum "$DEST" | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: flint-apk
+          path: ${{ steps.collect.outputs.apk }}
+          if-no-files-found: error
