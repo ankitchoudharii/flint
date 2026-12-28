@@ -8,33 +8,10 @@ plugins {
 
 /**
  * The Rust engine (`flint-core`) is compiled to `libflint_core.so` by cargo-ndk and
- * dropped into `src/main/jniLibs/arm64-v8a/` *before* Gradle runs. CI does this in a
- * dedicated step; for local builds run the `rustCore` task below (or the command in
- * the README) once, then build normally. Gradle itself never invokes cargo, which keeps
- * the Android build free of NDK-environment coupling.
+ * placed into `src/main/jniLibs/arm64-v8a/` before Gradle runs — CI does this in a
+ * dedicated step (see `.github/workflows/build.yml`). Gradle never invokes cargo,
+ * which keeps the Android build decoupled from the NDK environment.
  */
-val workspaceRoot = rootProject.projectDir.parentFile
-val jniLibsDir = layout.projectDirectory.dir("src/main/jniLibs")
-
-tasks.register<Exec>("rustCore") {
-    group = "flint"
-    description = "Builds libflint_core.so (arm64-v8a) into src/main/jniLibs via cargo-ndk."
-    workingDir = workspaceRoot
-    outputs.upToDateWhen { false }
-    doFirst {
-        val abiDir = jniLibsDir.get().asFile.resolve("arm64-v8a")
-        abiDir.mkdirs()
-    }
-    // Match minSdk so the .so links against the same API floor the app runs on.
-    environment("CARGO_NDK_PLATFORM", "34")
-    commandLine(
-        "cargo", "ndk",
-        "-t", "arm64-v8a",
-        "-o", jniLibsDir.get().asFile.absolutePath,
-        "build", "--release",
-        "-p", "flint-core",
-    )
-}
 
 android {
     namespace = "dev.flint.browser"
