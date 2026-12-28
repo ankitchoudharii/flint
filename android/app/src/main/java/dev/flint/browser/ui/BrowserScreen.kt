@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.flint.browser.jni.FlintCore
+import dev.flint.browser.ui.components.BookmarksBar
 import dev.flint.browser.ui.components.NewTabPage
 import dev.flint.browser.ui.components.Omnibox
 import dev.flint.browser.ui.components.SettingsSheet
@@ -155,6 +156,14 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                     }
                 }
             }
+
+            // Quick-access bookmarks bar; renders nothing when there are none.
+            BookmarksBar(
+                onOpen = { viewModel.navigate(it) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface),
+            )
 
             if (state.isLoading) {
                 LinearProgressIndicator(

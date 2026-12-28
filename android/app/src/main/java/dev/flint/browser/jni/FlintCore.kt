@@ -62,6 +62,12 @@ object FlintCore {
     /** 0.0..=1.0, or -1.0 when unknown. */
     @JvmStatic external fun nativeDownloadProgress(id: Long): Double
 
+    /** Engine state: 0 Running, 1 Paused, 2 Completed, 3 Cancelled, 4 Failed, -1 unknown. */
+    @JvmStatic external fun nativeDownloadState(id: Long): Int
+
+    /** Absolute path of the completed download's file, or "" when unknown. */
+    @JvmStatic external fun nativeDownloadPath(id: Long): String
+
     // ---- storage ---------------------------------------------------------
 
     @JvmStatic external fun nativeAddBookmark(url: String, title: String): Boolean

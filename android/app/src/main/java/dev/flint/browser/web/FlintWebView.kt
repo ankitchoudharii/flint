@@ -122,6 +122,13 @@ class FlintWebView(
                 listener?.onReceivedTitle(title)
             }
         }
+
+        // A site handing us a file we can't render: let the Rust engine download
+        // it and the Downloads screen track it, instead of the WebView fumbling it.
+        setDownloadListener { url, _, _, _, _ ->
+            val id = DownloadCoordinator.start(url, DownloadCoordinator.fileNameFromUrl(url))
+            if (id < 0L) android.util.Log.w("FlintWebView", "download refused: $url")
+        }
     }
 
     private fun configure() {

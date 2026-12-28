@@ -77,6 +77,9 @@ pub(crate) struct Task {
     /// [`DownloaderRegistry::cancel`] can remove it right away without waiting
     /// for the workers to notice.
     part_path: PathBuf,
+    /// The final file path — `part_path` renamed into place on success. Kept so
+    /// the shell can hand a completed download to the user (open / share / save).
+    dest: PathBuf,
 }
 
 pub struct DownloaderRegistry {
@@ -127,6 +130,7 @@ impl DownloaderRegistry {
             total: AtomicU64::new(0),
             control: DownloadControl::new(),
             part_path,
+            dest: dest.clone(),
         });
         self.tasks.write().insert(id, task.clone());
 
@@ -192,6 +196,13 @@ impl DownloaderRegistry {
     /// Current state of a download, or `None` when the id is unknown.
     pub fn state(&self, id: u64) -> Option<DownloadState> {
         self.tasks.read().get(&id).map(|task| *task.state.read())
+    }
+
+    /// Final file path for a download, or `None` when the id is unknown. Only
+    /// meaningful once [`state`](Self::state) is `Completed` — before then the
+    /// bytes live in the `.part` file, not at this path.
+    pub fn path(&self, id: u64) -> Option<PathBuf> {
+        self.tasks.read().get(&id).map(|task| task.dest.clone())
     }
 
     /// Cancel every download (e.g. on engine shutdown). Idempotent.

@@ -258,6 +258,40 @@ pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeDownloadProgre
         .unwrap_or(-1.0)
 }
 
+/// Engine state for a download: 0 Running, 1 Paused, 2 Completed, 3 Cancelled,
+/// 4 Failed, -1 unknown. Authoritative — it closes the "chunked downloads never
+/// report completion" gap that progress-only inference left open.
+#[no_mangle]
+pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeDownloadState<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+) -> jint {
+    use crate::downloader::DownloadState;
+    match Engine::downloader().and_then(|reg| reg.state(id as u64)) {
+        Some(DownloadState::Running) => 0,
+        Some(DownloadState::Paused) => 1,
+        Some(DownloadState::Completed) => 2,
+        Some(DownloadState::Cancelled) => 3,
+        Some(DownloadState::Failed) => 4,
+        None => -1,
+    }
+}
+
+/// Absolute path of a download's final file, or "" when unknown / not finished.
+#[no_mangle]
+pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeDownloadPath<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+) -> jstring {
+    let path = Engine::downloader()
+        .and_then(|reg| reg.path(id as u64))
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    to_jstring(&mut env, path)
+}
+
 // ------------------------------------------------------------------- storage
 
 #[no_mangle]

@@ -35,6 +35,8 @@ data class DownloadItem(
     val progress: Float = -1f,
     /** Wall-clock ms of the last observed progress change; drives stall detection. */
     val lastChangeMs: Long = System.currentTimeMillis(),
+    /** Absolute path of the finished file (engine storage), set once Completed. */
+    val localPath: String = "",
 )
 
 private val DownloadState.isTerminal: Boolean
@@ -139,6 +141,10 @@ object DownloadCoordinator {
     fun progressOf(id: Long): Double =
         runCatching { FlintCore.nativeDownloadProgress(id) }.getOrDefault(-1.0)
 
+    /** Absolute path of a finished download's file, or "" when unavailable. */
+    private fun downloadedPath(id: Long): String =
+        runCatching { FlintCore.nativeDownloadPath(id) }.getOrDefault("")
+
     /**
      * Best-effort file name for [url]: the last path segment, minus query and
      * fragment, percent-decoded when it decodes cleanly, or "download" when the
@@ -197,16 +203,26 @@ object DownloadCoordinator {
             for (i in downloads.indices) {
                 val item = downloads[i]
                 if (item.state.isTerminal) continue
+                // Engine state codes: 0 Running, 1 Paused, 2 Completed, 3 Cancelled,
+                // 4 Failed, -1 unknown. The engine's state is authoritative — it
+                // completes chunked downloads that have no total size to infer from.
+                val engineState = runCatching { FlintCore.nativeDownloadState(item.id) }.getOrDefault(-1)
                 val p = progressOf(item.id)
-                val next = when {
-                    p >= 1.0 -> item.copy(state = DownloadState.Completed, progress = 1f)
-                    item.state == DownloadState.Paused -> null
-                    p < 0.0 -> null
-                    p.toFloat() != item.progress ->
-                        item.copy(progress = p.toFloat(), lastChangeMs = now)
-                    now - item.lastChangeMs > STALL_TIMEOUT_MS ->
-                        item.copy(state = DownloadState.Failed)
-                    else -> null
+                val next = when (engineState) {
+                    2 -> item.copy(state = DownloadState.Completed, progress = 1f, localPath = downloadedPath(item.id))
+                    3 -> item.copy(state = DownloadState.Cancelled)
+                    4 -> item.copy(state = DownloadState.Failed)
+                    1 -> if (item.state == DownloadState.Downloading) item.copy(state = DownloadState.Paused) else null
+                    else -> when {
+                        p >= 1.0 -> item.copy(state = DownloadState.Completed, progress = 1f, localPath = downloadedPath(item.id))
+                        item.state == DownloadState.Paused -> null
+                        p < 0.0 -> null
+                        p.toFloat() != item.progress ->
+                            item.copy(progress = p.toFloat(), lastChangeMs = now)
+                        now - item.lastChangeMs > STALL_TIMEOUT_MS ->
+                            item.copy(state = DownloadState.Failed)
+                        else -> null
+                    }
                 }
                 if (next != null) {
                     downloads[i] = next

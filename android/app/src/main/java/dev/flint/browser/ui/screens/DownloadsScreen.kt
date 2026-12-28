@@ -41,6 +41,11 @@ import dev.flint.browser.web.DownloadCoordinator
 import dev.flint.browser.web.DownloadItem
 import dev.flint.browser.web.DownloadState
 import dev.flint.browser.web.UrlUtils
+import android.content.Context
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import java.io.File
 
 /**
  * Downloads for this app session: one card per download with live progress,
@@ -125,6 +130,7 @@ private fun EmptyState(modifier: Modifier = Modifier) {
 
 @Composable
 private fun DownloadCard(item: DownloadItem) {
+    val context = LocalContext.current
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -189,10 +195,11 @@ private fun DownloadCard(item: DownloadItem) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    if (item.state == DownloadState.Completed) {
-                        TextButton(onClick = {
-                            // TODO: share intent, once the engine exposes saved file paths.
-                        }) {
+                    if (item.state == DownloadState.Completed && item.localPath.isNotBlank()) {
+                        TextButton(onClick = { openOrShare(context, item.localPath, share = false) }) {
+                            Text("Open")
+                        }
+                        TextButton(onClick = { openOrShare(context, item.localPath, share = true) }) {
                             Text("Share")
                         }
                     }
@@ -215,6 +222,39 @@ private fun DownloadCard(item: DownloadItem) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Hand a finished file to another app through the FileProvider the manifest
+ * already declares. `localPath` points into the engine's download dir, which the
+ * provider's `files-path` root covers, so the file is served as a content:// URI
+ * with a read grant — no raw file:// exposure, no broad storage permission.
+ */
+private fun openOrShare(context: Context, path: String, share: Boolean) {
+    if (path.isBlank()) return
+    val file = File(path)
+    if (!file.exists()) return
+    val uri = runCatching {
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }.getOrNull() ?: return
+    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: "*/*"
+    val intent = if (share) {
+        Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    } else {
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+    runCatching {
+        context.startActivity(
+            Intent.createChooser(intent, if (share) "Share file" else "Open file"),
+        )
     }
 }
 
