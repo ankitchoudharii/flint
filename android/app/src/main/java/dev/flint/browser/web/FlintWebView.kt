@@ -89,10 +89,6 @@ class FlintWebView(
                 listener?.onPageFinished(url)
             }
 
-            override fun onReceivedTitle(view: WebView, title: String?) {
-                listener?.onReceivedTitle(title)
-            }
-
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 listener?.onUrlChanged(url)
             }
@@ -115,20 +111,15 @@ class FlintWebView(
                     listener?.onPageError(error.description?.toString() ?: "Page failed to load")
                 }
             }
-
-            override fun onRenderProcessGone(
-                view: WebView,
-                detail: WebView.RenderProcessGoneDetail,
-            ): Boolean {
-                // Renderer crashed: don't take the whole app down. The shell reloads.
-                listener?.onPageError("Renderer crashed")
-                return true
-            }
         }
 
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 listener?.onProgress(newProgress)
+            }
+
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                listener?.onReceivedTitle(title)
             }
         }
     }
@@ -207,7 +198,7 @@ class FlintWebView(
     /** Map a request to the engine's `ResourceType` JNI codes. */
     private fun resourceTypeFor(request: WebResourceRequest): Int {
         if (request.isForMainFrame) return 0
-        val path = request.url.path.lowercase()
+        val path = request.url.path.orEmpty().lowercase()
         return when {
             path.endsWith(".js") || path.endsWith(".mjs") -> 1
             path.endsWith(".css") -> 3

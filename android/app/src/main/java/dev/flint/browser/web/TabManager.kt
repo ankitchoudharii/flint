@@ -250,7 +250,7 @@ class TabManager(
                 if (o.optBoolean("active")) activeTabId = tab.id
             }
             if (activeTabId == -1L) activeTabId = _tabs.firstOrNull()?.id ?: -1L
-            activeTab()?.let { wake(it) }
+            activeTab?.let { wake(it) }
             _tabs.isNotEmpty()
         }.getOrDefault(false)
     }
