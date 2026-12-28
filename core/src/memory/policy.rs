@@ -478,7 +478,13 @@ mod tests {
         assert!(tabs_due_for_sleep(&tabs, &never, MemoryPressure::Fine, 999_999).is_empty());
         assert_eq!(tabs_due_for_sleep(&tabs, &never, MemoryPressure::VeryLow, 100_000), vec![1, 2]);
         assert!(never.needs_timer());
-        assert!(!plain.needs_timer());
+        assert!(plain.needs_timer(), "a threshold still needs the clock");
+        let off = MemoryPolicy {
+            sleep_after_ms: 0,
+            sleep_sooner_under_pressure: false,
+            ..Default::default()
+        };
+        assert!(!off.needs_timer());
     }
 
     #[test]

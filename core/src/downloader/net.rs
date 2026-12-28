@@ -24,11 +24,11 @@ const MAX_COOKIE_ORIGINS: usize = 32;
 const MAX_COOKIES_PER_ORIGIN: usize = 32;
 
 pub(crate) fn build_client() -> Result<Client> {
-    Ok(Client::builder()
+    Client::builder()
         .user_agent(concat!(
             "Mozilla/5.0 (Linux; Android 14) Flint/",
             env!("CARGO_PKG_VERSION")
-        )))
+        ))
         // Redirects are followed manually (see `fetch`): CDN hops carry signed
         // URLs, and every worker has to re-issue the same Range header and
         // cookies on each hop.
@@ -42,7 +42,7 @@ pub(crate) fn build_client() -> Result<Client> {
         .no_gzip()
         .no_brotli()
         .build()
-        .context("failed to build HTTP client"))
+        .context("failed to build HTTP client")
 }
 
 /// The answer to the first request, which already brings the file from its

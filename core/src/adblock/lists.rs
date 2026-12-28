@@ -380,3 +380,62 @@ fn header_tag(headers: &reqwest::header::HeaderMap) -> String {
     };
     bounded(reqwest::header::ETAG).or_else(|| bounded(reqwest::header::LAST_MODIFIED)).unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gzip_roundtrip_and_atomic_cache_write() {
+        let dir = std::env::temp_dir().join(format!("flint-lists-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let rules = "! Title: test\n||example.com^\n||test.org^\n";
+        let gz = gzip(rules.as_bytes()).unwrap();
+        assert_eq!(gunzip_to_string(&gz).as_deref(), Some(rules));
+        // The stored form must be smaller than the text for real lists.
+        assert!(gz.len() < rules.len() * 2);
+
+        write_atomic(&rules_path(&dir, "x"), &gz).unwrap();
+        assert_eq!(read_cached_rules(&dir, "x").as_deref(), Some(rules));
+
+        write_meta(
+            &dir,
+            "x",
+            &Meta {
+                tag: "\"abc123\"".to_string(),
+                sha256: sha256_hex(rules.as_bytes()),
+                checked_at: 42,
+            },
+        )
+        .unwrap();
+        let meta = read_meta(&dir, "x");
+        assert_eq!(meta.tag, "\"abc123\"");
+        assert_eq!(meta.checked_at, 42);
+        assert_eq!(meta.sha256, sha256_hex(rules.as_bytes()));
+
+        // load_cached_lists concatenates the known lists of a tier from disk;
+        // unknown ids on disk are ignored.
+        write_atomic(&rules_path(&dir, "peter-lowe"), &gzip(b"||pl.test^\n").unwrap()).unwrap();
+        let compact = load_cached_lists(&dir, Tier::Compact);
+        assert_eq!(compact, "||pl.test^\n");
+        let balanced = load_cached_lists(&dir, Tier::Balanced);
+        assert_eq!(balanced, "||pl.test^\n"); // only peter-lowe is cached of the balanced tier
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tier_composition() {
+        let compact: Vec<_> = sources_for(Tier::Compact).map(|s| s.id).collect();
+        let balanced: Vec<_> = sources_for(Tier::Balanced).map(|s| s.id).collect();
+        let full: Vec<_> = sources_for(Tier::Full).map(|s| s.id).collect();
+        assert_eq!(compact, ["peter-lowe"]);
+        assert_eq!(balanced, ["peter-lowe", "easylist", "easyprivacy", "ublock-filters"]);
+        assert_eq!(full.len(), SOURCES.len());
+        assert!(SOURCES.iter().all(|s| s.url.starts_with("https://")));
+        assert_eq!(Tier::from_name("standard"), Some(Tier::Balanced));
+        assert_eq!(Tier::from_name(" FULL "), Some(Tier::Full));
+        assert_eq!(Tier::default(), Tier::Balanced);
+    }
+}

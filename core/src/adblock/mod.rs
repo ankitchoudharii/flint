@@ -240,9 +240,8 @@ impl AdblockEngine {
     /// tier's lists.
     pub fn set_tier(&self, tier: Tier) {
         *self.tier.write() = tier;
-        if let Ok(text) = std::fs::write(self.cache_dir.join("tier.txt"), tier.as_str()) {
-            let _ = text;
-        }
+        let _ = std::fs::create_dir_all(&self.cache_dir);
+        let _ = std::fs::write(self.cache_dir.join("tier.txt"), tier.as_str());
         let shared = Arc::clone(&self.shared);
         let cache_dir = self.cache_dir.clone();
         let custom = self.custom_rules.read().clone();
@@ -341,4 +340,81 @@ fn normalize_site(domain: &str) -> String {
 fn read_tier_file(cache_dir: &Path) -> Option<Tier> {
     let text = std::fs::read_to_string(cache_dir.join("tier.txt")).ok()?;
     Tier::from_name(&text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_engine(tag: &str) -> (AdblockEngine, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("flint-adblock-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        (AdblockEngine::new(dir.clone()), dir)
+    }
+
+    #[test]
+    fn shield_normalization_and_matching() {
+        assert_eq!(normalize_site("HTTPS://Example.COM:8080/path"), "example.com");
+        assert_eq!(normalize_site("*.foo.bar"), "foo.bar");
+        assert_eq!(normalize_site("example.com."), "example.com");
+        assert!(host_matches_site("ads.example.com", "example.com"));
+        assert!(host_matches_site("example.com", "example.com"));
+        assert!(!host_matches_site("notexample.com", "example.com"));
+        assert!(!host_matches_site("example.com.evil.net", "example.com"));
+    }
+
+    #[test]
+    fn engine_blocks_seed_counts_and_respects_shields() {
+        let (engine, dir) = temp_engine("engine");
+        // Seed list blocks out of the box, with counting.
+        assert!(engine.should_block("https://doubleclick.net/ad.js", ResourceType::Script));
+        assert!(engine.should_block("https://x.googleads.g.doubleclick.net/y", ResourceType::Image));
+        assert_eq!(engine.blocked_count(), 2);
+        assert!(!engine.should_block("https://example.com/", ResourceType::Script));
+        engine.reset_blocked_count();
+        assert_eq!(engine.blocked_count(), 0);
+
+        // Shield off for a site allows everything from it (and its subdomains).
+        engine.set_site_shield("doubleclick.net", false);
+        assert!(!engine.should_block("https://doubleclick.net/ad.js", ResourceType::Script));
+        assert!(!engine.should_block("https://sub.doubleclick.net/x", ResourceType::Image));
+        assert_eq!(engine.blocked_count(), 0);
+
+        // Shield back on: blocking resumes; a more specific override wins.
+        engine.set_site_shield("doubleclick.net", true);
+        assert!(engine.should_block("https://doubleclick.net/ad.js", ResourceType::Script));
+        engine.set_site_shield("doubleclick.net", false);
+        engine.set_site_shield("sub.doubleclick.net", true);
+        assert!(engine.should_block("https://sub.doubleclick.net/x", ResourceType::Script));
+        assert!(!engine.should_block("https://other.doubleclick.net/x", ResourceType::Script));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn custom_rules_block_and_whitelist() {
+        let (engine, dir) = temp_engine("custom");
+        engine.add_custom_rules("! my rules\n||mycustom.test^\n@@||ok.mycustom.test^\n");
+        assert!(engine.should_block("https://mycustom.test/a.png", ResourceType::Image));
+        assert!(engine.should_block("https://deep.mycustom.test/a.png", ResourceType::Image));
+        // The exception whitelists the host and its subdomains.
+        assert!(!engine.should_block("https://ok.mycustom.test/a.png", ResourceType::Image));
+        assert!(!engine.should_block("https://x.ok.mycustom.test/a.png", ResourceType::Image));
+        // Custom rules survive a rebuild concept: they are stored as text.
+        assert!(engine.custom_rules.read().contains("mycustom.test"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tier_persistence() {
+        let (engine, dir) = temp_engine("tier");
+        assert_eq!(engine.tier(), Tier::Balanced);
+        engine.set_tier(Tier::Full);
+        assert_eq!(engine.tier(), Tier::Full);
+        let text = std::fs::read_to_string(dir.join("tier.txt")).unwrap();
+        assert_eq!(text, "full");
+        // A fresh engine over the same dir reads the tier back.
+        let engine2 = AdblockEngine::new(dir.clone());
+        assert_eq!(engine2.tier(), Tier::Full);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

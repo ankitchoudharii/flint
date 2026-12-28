@@ -37,7 +37,7 @@ class TabManager(
         var favicon: Bitmap? = null,
         /** True when the WebView has been destroyed to free RAM. */
         var isAsleep: Boolean = false,
-        /** Live WebView; null while blank or asleep. */
+        /** Live WebView; null while blank or asleep. Not part of tab identity. */
         var webView: FlintWebView? = null,
     ) {
         val isBlank: Boolean get() = url.isEmpty()

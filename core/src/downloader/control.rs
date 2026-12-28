@@ -72,7 +72,7 @@ impl DownloadControl {
             }
             let notified = self.gate.notified();
             tokio::pin!(notified);
-            notified.enable();
+            notified.as_mut().enable();
             // Re-check after registering: the gate may have fired in between.
             if self.is_cancelled() {
                 return false;
@@ -93,7 +93,7 @@ impl DownloadControl {
             }
             let notified = self.gate.notified();
             tokio::pin!(notified);
-            notified.enable();
+            notified.as_mut().enable();
             if self.is_cancelled() {
                 return;
             }
@@ -110,7 +110,7 @@ impl DownloadControl {
             }
             let notified = self.gate.notified();
             tokio::pin!(notified);
-            notified.enable();
+            notified.as_mut().enable();
             if self.is_cancelled() {
                 return false;
             }

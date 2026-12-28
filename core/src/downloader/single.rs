@@ -129,6 +129,9 @@ pub(crate) async fn run_single_stream(
             bail!("HTTP status {status}");
         }
 
+        // Whether the body has a well-defined end, captured before the
+        // response is consumed by the stream.
+        let chunked = net::is_chunked(&resp);
         let mut stream = resp.bytes_stream();
         let mut paused_reconnect = false;
         let mut stream_err: Option<anyhow::Error> = None;
@@ -171,11 +174,16 @@ pub(crate) async fn run_single_stream(
         }
 
         if paused_reconnect {
+            // The restart-from-zero heuristic below exists for connections
+            // held open across a pause (servers without ranges). A range
+            // resume issues a fresh, verified request instead, so its errors
+            // belong to the retry logic — absorb the pause count here.
+            pauses_seen = control.pauses();
             continue;
         }
         // Without a length, the end of the connection looks like the end of
         // the file.
-        let has_end = total.is_some() || net::is_chunked(&resp);
+        let has_end = total.is_some() || chunked;
         // A pause may have come while this waited for the server: if the server
         // hung up meanwhile, start over rather than trust a short stream.
         let pauses_now = control.pauses();

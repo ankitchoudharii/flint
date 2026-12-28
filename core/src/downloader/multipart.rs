@@ -19,7 +19,6 @@ use futures::StreamExt;
 use parking_lot::Mutex;
 use reqwest::Response;
 
-use super::control::DownloadControl;
 use super::disk;
 use super::net::{self, CookieJar};
 use super::Task;

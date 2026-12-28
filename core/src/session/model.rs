@@ -436,7 +436,8 @@ mod tests {
         state.active_tab_id = Some(999);
         state.normalize();
         assert_eq!(state.active_tab_id, Some(2));
-        // With no flags either, it falls back to the first tab.
+        // With a dangling id and no flags, it falls back to the first tab.
+        state.active_tab_id = Some(999);
         state.tabs.iter_mut().for_each(|t| t.is_active = false);
         state.normalize();
         assert_eq!(state.active_tab_id, Some(1));

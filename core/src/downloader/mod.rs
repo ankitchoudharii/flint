@@ -178,7 +178,7 @@ impl DownloaderRegistry {
     /// Progress 0.0..=1.0, or `None` when the total size is unknown (or the id
     /// is unknown). The JNI layer maps `None` to -1.0.
     pub fn progress(&self, id: u64) -> Option<f64> {
-        self.tasks.read().get(&id).map(|task| {
+        self.tasks.read().get(&id).and_then(|task| {
             let total = task.total.load(Ordering::Relaxed);
             if total == 0 {
                 None
@@ -273,12 +273,6 @@ async fn run_task(
 
     match result {
         Ok(()) => {
-            // Re-check cancel: it may have landed while we were finalizing.
-            if task.control.is_cancelled() {
-                remove_file_quiet(&dest);
-                *task.state.write() = DownloadState::Cancelled;
-                return;
-            }
             // Put the bytes on durable storage before the file gets its name.
             if let Ok(file) = std::fs::File::open(&task.part_path) {
                 let _ = file.sync_all();
@@ -286,7 +280,14 @@ async fn run_task(
             if let Err(e) = std::fs::rename(&task.part_path, &dest) {
                 log::warn!("download {id}: could not finalize {}: {e}", dest.display());
                 remove_file_quiet(&task.part_path);
-                *task.state.write() = DownloadState::Failed;
+                *task.state.write() = cancelled_or_failed(&task);
+                return;
+            }
+            // A cancel that lands while the file is being renamed still wins:
+            // a cancelled download leaves no file behind (Gunwale's rule).
+            if task.control.is_cancelled() {
+                remove_file_quiet(&dest);
+                *task.state.write() = DownloadState::Cancelled;
                 return;
             }
             *task.state.write() = DownloadState::Completed;
@@ -294,9 +295,22 @@ async fn run_task(
         }
         Err(e) => {
             remove_file_quiet(&task.part_path);
-            log::warn!("download {id} failed: {e:#}");
-            *task.state.write() = DownloadState::Failed;
+            let state = cancelled_or_failed(&task);
+            if state == DownloadState::Failed {
+                log::warn!("download {id} failed: {e:#}");
+            }
+            *task.state.write() = state;
         }
+    }
+}
+
+/// The terminal state after a failed transfer: a cancel that raced the failure
+/// wins, so the list never shows `Failed` for something the user cancelled.
+fn cancelled_or_failed(task: &Task) -> DownloadState {
+    if task.control.is_cancelled() {
+        DownloadState::Cancelled
+    } else {
+        DownloadState::Failed
     }
 }
 
@@ -305,7 +319,7 @@ async fn run_task(
 async fn transfer(
     task: &Arc<Task>,
     client: &reqwest::Client,
-    cookies: &CookieJar,
+    cookies: &Arc<CookieJar>,
     url: &str,
 ) -> crate::Result<()> {
     // The first request is already the download: `Range: bytes=0-` tells the

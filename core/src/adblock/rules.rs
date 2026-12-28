@@ -531,6 +531,92 @@ impl Rule {
     }
 }
 
+// ------------------------------------------------------------------ URL trie
+
+/// A byte trie over the literal fragments of hostless rules. Every rule in
+/// the trie can only match a URL that *contains* its literal, so one walk of
+/// the URL collects all candidate rules — turning the linear hostless scan
+/// (tens of thousands of `contains` checks per request) into a walk of a few
+/// hundred steps that usually finds nothing.
+///
+/// Nodes live in one arena; `children` is kept sorted so lookups are binary
+/// searches. Terminal nodes point into the flat `term_rules` list.
+#[derive(Default)]
+struct UrlTrie {
+    nodes: Vec<TrieNode>,
+    term_rules: Vec<u32>,
+}
+
+#[derive(Default)]
+struct TrieNode {
+    /// `(byte, node index)`, sorted by byte.
+    children: Vec<(u8, u32)>,
+    /// Range in [`UrlTrie::term_rules`] of the rules whose literal ends
+    /// here; `term_len == 0` means not a terminal.
+    term_start: u32,
+    term_len: u32,
+}
+
+impl UrlTrie {
+    fn new() -> Self {
+        Self { nodes: vec![TrieNode::default()], term_rules: Vec::new() }
+    }
+
+    fn insert(&mut self, literal: &str, rule: u32) {
+        let mut node = 0u32;
+        for &b in literal.as_bytes() {
+            let found = match self.nodes[node as usize].children.binary_search_by_key(&b, |&(c, _)| c) {
+                Ok(pos) => Some(self.nodes[node as usize].children[pos].1),
+                Err(_) => None,
+            };
+            match found {
+                Some(child) => node = child,
+                None => {
+                    let pos = self.nodes[node as usize]
+                        .children
+                        .partition_point(|&(c, _)| c < b);
+                    let child = self.nodes.len() as u32;
+                    self.nodes.push(TrieNode::default());
+                    self.nodes[node as usize].children.insert(pos, (b, child));
+                    node = child;
+                }
+            }
+        }
+        let n = &mut self.nodes[node as usize];
+        if n.term_len == 0 {
+            n.term_start = self.term_rules.len() as u32;
+            n.term_len = 1;
+        } else {
+            n.term_len += 1;
+        }
+        self.term_rules.push(rule);
+    }
+
+    /// Collect the rules whose literal occurs anywhere in `url`. Duplicates
+    /// are possible (a literal occurring twice) and harmless: verification is
+    /// idempotent.
+    fn walk(&self, url: &str, out: &mut Vec<u32>) {
+        let ub = url.as_bytes();
+        for start in 0..ub.len() {
+            let mut node = 0u32;
+            let mut i = start;
+            while i < ub.len() {
+                let children = &self.nodes[node as usize].children;
+                let Ok(pos) = children.binary_search_by_key(&ub[i], |&(c, _)| c) else {
+                    break;
+                };
+                node = children[pos].1;
+                i += 1;
+                let n = &self.nodes[node as usize];
+                if n.term_len > 0 {
+                    let from = n.term_start as usize;
+                    out.extend_from_slice(&self.term_rules[from..from + n.term_len as usize]);
+                }
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ matcher
 
 /// The compiled rule database. Cheap to read (the whole struct is behind a
@@ -545,6 +631,10 @@ pub(crate) struct Matcher {
     plain_allow: HashSet<String>,
     /// Host-anchored rules (both kinds), keyed by the anchored host.
     by_host: HashMap<String, Vec<u32>>,
+    /// Hostless rules *with* a literal, indexed for URL walks.
+    trie: UrlTrie,
+    /// Hostless rules without a usable literal (wildcard-heavy patterns);
+    /// scanned linearly. Expected to stay small.
     hostless_blocks: Vec<u32>,
     hostless_exceptions: Vec<u32>,
 }
@@ -562,6 +652,7 @@ impl Matcher {
             plain_block: HashSet::new(),
             plain_allow: HashSet::new(),
             by_host: HashMap::new(),
+            trie: UrlTrie::new(),
             hostless_blocks: Vec::new(),
             hostless_exceptions: Vec::new(),
         }
@@ -619,6 +710,9 @@ impl Matcher {
                 let key = rule.anchor_host.clone().or_else(|| rule.index_host.clone());
                 if let Some(host) = key {
                     self.by_host.entry(host).or_default().push(idx);
+                } else if rule.literal.len() >= 4 {
+                    // Hostless rule with a literal: index it for URL walks.
+                    self.trie.insert(&rule.literal, idx);
                 } else if rule.is_exception {
                     self.hostless_exceptions.push(idx);
                 } else {
@@ -631,12 +725,15 @@ impl Matcher {
 
     /// The hot path: decide whether `url` (whose host is `host`, lowercased
     /// and dot-trimmed) should be blocked for a request of type `ty`.
-    /// Allocation-free.
+    ///
+    /// No network, no disk, no locks. Allocation-free unless the URL
+    /// actually contains a rule literal (one small candidate `Vec` then).
     pub(crate) fn decide(&self, host: &str, url: &str, ty: ResourceType) -> bool {
         let bit = type_bit(ty);
         let mut plain_hit = false;
         let mut block_matched = false;
 
+        // 1) Host tiers: plain domain sets and host-anchored rules.
         let mut start = 0usize;
         loop {
             let suffix = &host[start..];
@@ -669,7 +766,21 @@ impl Matcher {
             }
         }
 
-        // Hostless exceptions before any hostless block verdict.
+        // 2) Hostless rules with literals: one trie walk collects every rule
+        //    whose literal occurs in the URL (usually none).
+        let mut candidates: Vec<u32> = Vec::new();
+        self.trie.walk(url, &mut candidates);
+
+        // 3) All exceptions before any block verdict (whitelist wins).
+        for &idx in &candidates {
+            let r = &self.rules[idx as usize];
+            if r.ty_mask != 0 && r.ty_mask & bit == 0 {
+                continue;
+            }
+            if r.is_exception && r.matches(url) {
+                return false;
+            }
+        }
         for &idx in &self.hostless_exceptions {
             let r = &self.rules[idx as usize];
             if r.ty_mask != 0 && r.ty_mask & bit == 0 {
@@ -682,6 +793,17 @@ impl Matcher {
 
         if block_matched {
             return true;
+        }
+        // 4) Block verdicts: trie candidates, then literal-less hostless
+        //    patterns, then the plain-domain fast hit.
+        for &idx in &candidates {
+            let r = &self.rules[idx as usize];
+            if r.ty_mask != 0 && r.ty_mask & bit == 0 {
+                continue;
+            }
+            if !r.is_exception && r.matches(url) {
+                return true;
+            }
         }
         for &idx in &self.hostless_blocks {
             let r = &self.rules[idx as usize];
