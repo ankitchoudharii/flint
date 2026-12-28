@@ -107,6 +107,10 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         DropdownMenuItem(
+                            text = { Text("Bookmark page") },
+                            onClick = { menuExpanded = false; viewModel.bookmarkCurrentPage() },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Bookmarks") },
                             onClick = { menuExpanded = false; showBookmarks = true },
                         )

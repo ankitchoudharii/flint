@@ -81,6 +81,13 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     fun closeTab(id: Long) = tabManager.closeTab(id)
     fun selectTab(id: Long) = tabManager.selectTab(id)
     fun navigate(url: String) = tabManager.navigate(url)
+
+    /** Bookmark the active tab's page (idempotent — the store upserts by url). */
+    fun bookmarkCurrentPage() {
+        val tab = tabManager.activeTab ?: return
+        if (tab.isBlank) return
+        FlintCore.nativeAddBookmark(tab.url, tab.title)
+    }
     fun goBack() = tabManager.goBack()
     fun goForward() = tabManager.goForward()
     fun reload() = tabManager.reload()
