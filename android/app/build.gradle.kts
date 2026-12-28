@@ -32,7 +32,7 @@ tasks.register<Exec>("rustCore") {
         "-t", "arm64-v8a",
         "-o", jniLibsDir.get().asFile.absolutePath,
         "build", "--release",
-        "--lib", "flint_core",
+        "-p", "flint-core",
     )
 }
 

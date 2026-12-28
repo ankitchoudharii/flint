@@ -388,3 +388,101 @@ async fn worker(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slices_tile_the_whole_file() {
+        let mut pool = WorkPool::new(1_000_000, 4);
+        let mut acquired = Vec::new();
+        for worker in 0..4 {
+            acquired.push(pool.acquire(worker).expect("every slice is handed out"));
+        }
+        // Worker 0 gets the reserved first slice; the rest come off the queue.
+        assert_eq!(
+            acquired,
+            vec![
+                (0, 249_999),
+                (250_000, 499_999),
+                (500_000, 749_999),
+                (750_000, 999_999),
+            ]
+        );
+        assert!(pool.acquire(0).is_none(), "nothing is left to hand out");
+    }
+
+    #[test]
+    fn leftover_bytes_go_to_the_last_worker() {
+        // 1_000_001 bytes over 3 workers: the remainder lands in the last slice.
+        let mut pool = WorkPool::new(1_000_001, 3);
+        let mut covered = Vec::new();
+        for worker in 0..3 {
+            covered.push(pool.acquire(worker).unwrap());
+        }
+        assert_eq!(covered[0].0, 0);
+        assert_eq!(covered[2].1, 1_000_000, "the file's last byte is claimed");
+        // Contiguous coverage, no gaps and no overlaps.
+        for pair in covered.windows(2) {
+            assert_eq!(pair[0].1 + 1, pair[1].0);
+        }
+    }
+
+    #[test]
+    fn idle_worker_steals_the_upper_half_of_the_largest_slice() {
+        let mut pool = WorkPool::new(1_000_000, 2);
+        assert_eq!(pool.acquire(0), Some((0, 499_999)));
+        assert_eq!(pool.acquire(1), Some((500_000, 999_999)));
+        // Worker 0 made progress to byte 150_000 (350 KiB left: stealable).
+        assert_eq!(pool.clamp_read(0, 100_000, 50_000), Some((50_000, 499_999)));
+        // The queue is empty, so an idle worker steals the tail of worker 0's
+        // slice: half of (499_999 - 150_000) is 174_999, so the thief takes
+        // bytes 325_000..=499_999 and the victim keeps up to 324_999.
+        assert_eq!(pool.acquire(1), Some((325_000, 499_999)));
+        assert_eq!(pool.refresh_end(0), Some(324_999));
+    }
+
+    #[test]
+    fn small_remainders_are_never_stolen() {
+        let mut pool = WorkPool::new(1_000_000, 2);
+        pool.acquire(0).unwrap(); // (0, 499_999)
+        pool.acquire(1).unwrap(); // (500_000, 999_999)
+        // Both slices are down to 200 KiB left: below the 256 KiB stealing
+        // threshold, so an idle worker finds nothing worth taking.
+        pool.clamp_read(0, 200_000, 100_000); // cursor 300_000, 200 KiB left
+        pool.clamp_read(1, 700_000, 100_000); // cursor 800_000, 200 KiB left
+        assert!(pool.acquire(0).is_none(), "no slice has enough left to steal");
+        assert!(pool.acquire(1).is_none());
+    }
+
+    #[test]
+    fn clamp_read_clamps_to_the_stolen_end() {
+        let mut pool = WorkPool::new(1_000_000, 2);
+        pool.acquire(0).unwrap();
+        pool.acquire(1).unwrap();
+        pool.clamp_read(0, 100_000, 50_000); // cursor -> 150_000
+        pool.acquire(1).unwrap(); // steals (325_000, 499_999)
+        // Worker 0 reads a chunk that straddles its new end: only the bytes up
+        // to 324_999 may be written; the thief re-fetches the rest.
+        assert_eq!(pool.clamp_read(0, 300_000, 100_000), Some((25_000, 324_999)));
+        // A read fully past the stolen end writes nothing.
+        assert_eq!(pool.clamp_read(0, 324_999, 100_000), Some((1, 324_999)));
+        assert_eq!(pool.clamp_read(0, 325_000, 100_000), Some((0, 324_999)));
+    }
+
+    #[test]
+    fn fatal_and_fallback_stop_every_worker() {
+        let mut pool = WorkPool::new(1_000_000, 2);
+        pool.set_fatal("boom".to_string());
+        assert!(pool.acquire(0).is_none());
+        assert!(pool.refresh_end(0).is_none());
+        assert!(pool.clamp_read(0, 0, 10).is_none());
+        assert_eq!(pool.fatal_error.as_deref(), Some("boom"));
+
+        let mut pool = WorkPool::new(1_000_000, 2);
+        pool.fallback_to_single = true;
+        assert!(pool.acquire(0).is_none());
+        assert!(pool.refresh_end(1).is_none());
+    }
+}

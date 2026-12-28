@@ -293,3 +293,35 @@ pub(crate) fn accepts_ranges(resp: &Response) -> bool {
 pub(crate) fn is_chunked(resp: &Response) -> bool {
     resp.headers().contains_key(header::TRANSFER_ENCODING)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_range_is_read_whole() {
+        assert_eq!(parse_content_range("bytes 100-199/1000"), Some((100, Some(1000))));
+        assert_eq!(parse_content_range("bytes 0-0/*"), Some((0, None)));
+        assert_eq!(parse_content_range("bytes */1000"), None);
+        assert_eq!(parse_content_range("items 0-1/2"), None);
+        assert_eq!(parse_content_range(""), None);
+    }
+
+    #[test]
+    fn range_total_parses_or_rejects() {
+        assert_eq!(parse_range_total("bytes 0-99/12345"), Some(12345));
+        assert_eq!(parse_range_total("bytes 0-99/*"), None);
+        assert_eq!(parse_range_total("no-slash"), None);
+    }
+
+    #[test]
+    fn origin_keys_match_scheme_host_and_port() {
+        let a = Url::parse("https://example.com:443/a").unwrap();
+        let b = Url::parse("https://example.com/b").unwrap();
+        let c = Url::parse("https://cdn.example.net/b").unwrap();
+        let d = Url::parse("http://example.com:8080/b").unwrap();
+        assert_eq!(origin_key(&a), origin_key(&b), "default port is implicit");
+        assert_ne!(origin_key(&a), origin_key(&c), "different host");
+        assert_ne!(origin_key(&b), origin_key(&d), "different scheme/port");
+    }
+}

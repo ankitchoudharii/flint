@@ -121,3 +121,92 @@ impl DownloadControl {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// A parked worker must wake on resume, whatever the interleaving.
+    #[tokio::test]
+    async fn wait_unpaused_wakes_on_resume() {
+        let control = Arc::new(DownloadControl::new());
+        control.pause();
+        let waiter = {
+            let control = Arc::clone(&control);
+            tokio::spawn(async move { control.wait_unpaused().await })
+        };
+        tokio::task::yield_now().await;
+        control.resume();
+        let outcome = tokio::time::timeout(Duration::from_secs(5), waiter)
+            .await
+            .expect("resume must wake the parked worker")
+            .expect("task must not panic");
+        assert!(outcome, "resume means keep going");
+    }
+
+    /// A parked worker must wake on cancel and report it.
+    #[tokio::test]
+    async fn wait_unpaused_wakes_on_cancel() {
+        let control = Arc::new(DownloadControl::new());
+        control.pause();
+        let waiter = {
+            let control = Arc::clone(&control);
+            tokio::spawn(async move { control.wait_unpaused().await })
+        };
+        tokio::task::yield_now().await;
+        control.cancel();
+        let outcome = tokio::time::timeout(Duration::from_secs(5), waiter)
+            .await
+            .expect("cancel must wake the parked worker")
+            .expect("task must not panic");
+        assert!(!outcome, "cancel means stop");
+    }
+
+    /// The select-interrupt used on stalled socket reads resolves on cancel.
+    #[tokio::test]
+    async fn cancelled_future_resolves_on_cancel() {
+        let control = Arc::new(DownloadControl::new());
+        let waiter = {
+            let control = Arc::clone(&control);
+            tokio::spawn(async move { control.cancelled().await })
+        };
+        tokio::task::yield_now().await;
+        control.cancel();
+        tokio::time::timeout(Duration::from_secs(5), waiter)
+            .await
+            .expect("cancel must resolve the interrupted-read future")
+            .expect("the wait task must not panic");
+    }
+
+    /// Backoff sleeps end early on cancel instead of burning the full delay.
+    #[tokio::test]
+    async fn sleep_interruptible_ends_early_on_cancel() {
+        let control = Arc::new(DownloadControl::new());
+        let sleeper = {
+            let control = Arc::clone(&control);
+            tokio::spawn(async move { control.sleep_interruptible(Duration::from_secs(60)).await })
+        };
+        tokio::task::yield_now().await;
+        control.cancel();
+        let outcome = tokio::time::timeout(Duration::from_secs(5), sleeper)
+            .await
+            .expect("cancel must cut the backoff short")
+            .expect("task must not panic");
+        assert!(!outcome);
+    }
+
+    /// Without a pause the wait is a no-op, and the pause counter tracks.
+    #[tokio::test]
+    async fn unpaused_control_never_waits() {
+        let control = DownloadControl::new();
+        assert!(control.wait_unpaused().await);
+        control.pause();
+        control.pause();
+        assert_eq!(control.pauses(), 2);
+        assert!(control.is_paused());
+        control.resume();
+        assert!(!control.is_paused());
+        assert!(control.wait_unpaused().await);
+    }
+}
