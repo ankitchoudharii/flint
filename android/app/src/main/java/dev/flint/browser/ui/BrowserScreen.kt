@@ -2,13 +2,13 @@ package dev.flint.browser.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tab
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -41,109 +43,166 @@ import dev.flint.browser.ui.components.Omnibox
 import dev.flint.browser.ui.components.SettingsSheet
 import dev.flint.browser.ui.components.TabGrid
 import dev.flint.browser.ui.components.WebViewContainer
+import dev.flint.browser.ui.screens.BookmarksScreen
+import dev.flint.browser.ui.screens.DownloadsScreen
+import dev.flint.browser.ui.screens.HistoryScreen
 
 /**
  * The whole browser UI: an address bar up top, the active page (or the new-tab
- * page) in the middle, navigation keys at the bottom, and the tab switcher /
- * settings as overlays. State flows in from [BrowserViewModel]; actions flow out.
+ * page) in the middle, navigation keys at the bottom. The tab switcher lives in
+ * the content area; Bookmarks / History / Downloads render as full-screen layers
+ * over everything; Settings is a bottom sheet. State flows in from
+ * [BrowserViewModel]; actions flow out.
  */
 @Composable
 fun BrowserScreen(viewModel: BrowserViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
 
-    // Back: close the tab grid first, then step page history, else let the OS exit.
-    BackHandler(enabled = state.showTabs || state.canGoBack) {
+    // Back closes the topmost layer first, then steps page history, else exits.
+    BackHandler(
+        enabled = showBookmarks || showHistory || showDownloads || state.showTabs || state.canGoBack,
+    ) {
         when {
+            showBookmarks -> showBookmarks = false
+            showHistory -> showHistory = false
+            showDownloads -> showDownloads = false
             state.showTabs -> viewModel.hideTabs()
             state.canGoBack -> viewModel.goBack()
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // ---- top: address bar + tab counter + menu -------------------------
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Omnibox(
-                activeUrl = state.activeUrl,
-                activeTabId = state.activeTabId,
-                isBlank = state.activeIsBlank,
-                blockedCount = state.blockedCount,
-                onNavigate = { viewModel.navigate(it) },
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = { viewModel.toggleTabs() }) {
-                BadgedTabIcon(count = state.tabs.size)
-            }
-            IconButton(onClick = { showSettings = true }) {
-                Icon(Icons.Filled.Menu, contentDescription = "Menu")
-            }
-        }
-
-        if (state.isLoading) {
-            LinearProgressIndicator(
-                progress = { state.progress / 100f },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        // ---- middle: page or new-tab, with tab grid overlay ----------------
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (state.activeIsBlank) {
-                NewTabPage(onNavigate = { viewModel.navigate(it) })
-            } else {
-                WebViewContainer(
-                    tabManager = viewModel.tabManager,
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // ---- top: address bar + tab counter + menu ---------------------
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Omnibox(
+                    activeUrl = state.activeUrl,
                     activeTabId = state.activeTabId,
-                    modifier = Modifier.fillMaxSize(),
+                    isBlank = state.activeIsBlank,
+                    blockedCount = state.blockedCount,
+                    onNavigate = { viewModel.navigate(it) },
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { viewModel.toggleTabs() }) {
+                    BadgedTabIcon(count = state.tabs.size)
+                }
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Bookmarks") },
+                            onClick = { menuExpanded = false; showBookmarks = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("History") },
+                            onClick = { menuExpanded = false; showHistory = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Downloads") },
+                            onClick = { menuExpanded = false; showDownloads = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings") },
+                            onClick = { menuExpanded = false; showSettings = true },
+                        )
+                    }
+                }
+            }
+
+            if (state.isLoading) {
+                LinearProgressIndicator(
+                    progress = { state.progress / 100f },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            if (state.showTabs) {
-                TabGrid(
-                    tabs = state.tabs,
-                    activeTabId = state.activeTabId,
-                    onSelect = { viewModel.selectTab(it); viewModel.hideTabs() },
-                    onClose = { viewModel.closeTab(it) },
-                    onNewTab = { viewModel.newTab(); viewModel.hideTabs() },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
+            // ---- middle: page or new-tab, with tab grid overlay ------------
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (state.activeIsBlank) {
+                    NewTabPage(onNavigate = { viewModel.navigate(it) })
+                } else {
+                    WebViewContainer(
+                        tabManager = viewModel.tabManager,
+                        activeTabId = state.activeTabId,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                if (state.showTabs) {
+                    TabGrid(
+                        tabs = state.tabs,
+                        activeTabId = state.activeTabId,
+                        onSelect = { viewModel.selectTab(it); viewModel.hideTabs() },
+                        onClose = { viewModel.closeTab(it) },
+                        onNewTab = { viewModel.newTab(); viewModel.hideTabs() },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                    )
+                }
+            }
+
+            // ---- bottom: navigation keys -----------------------------------
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                IconButton(onClick = { viewModel.goBack() }, enabled = state.canGoBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                IconButton(onClick = { viewModel.goForward() }, enabled = state.canGoForward) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+                }
+                IconButton(onClick = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() }) {
+                    Icon(
+                        if (state.isLoading) Icons.Filled.Close else Icons.Filled.Refresh,
+                        contentDescription = if (state.isLoading) "Stop" else "Reload",
                 )
+                }
+                IconButton(onClick = { viewModel.newTab() }) {
+                    Icon(Icons.Filled.Add, contentDescription = "New tab")
+                }
             }
         }
 
-        // ---- bottom: navigation keys ---------------------------------------
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
-        ) {
-            IconButton(onClick = { viewModel.goBack() }, enabled = state.canGoBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            IconButton(onClick = { viewModel.goForward() }, enabled = state.canGoForward) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
-            }
-            IconButton(onClick = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() }) {
-                Icon(
-                    if (state.isLoading) Icons.Filled.Close else Icons.Filled.Refresh,
-                    contentDescription = if (state.isLoading) "Stop" else "Reload",
-                )
-            }
-            IconButton(onClick = { viewModel.newTab() }) {
-                Icon(Icons.Filled.Add, contentDescription = "New tab")
-            }
+        // ---- full-screen library layers ------------------------------------
+        if (showBookmarks) {
+            BookmarksScreen(
+                onOpen = { viewModel.navigate(it); showBookmarks = false },
+                onRemove = { /* the screen removes from the store itself */ },
+                onBack = { showBookmarks = false },
+            )
+        }
+        if (showHistory) {
+            HistoryScreen(
+                onOpen = { viewModel.navigate(it); showHistory = false },
+                onBack = { showHistory = false },
+            )
+        }
+        if (showDownloads) {
+            DownloadsScreen(onBack = { showDownloads = false })
         }
     }
 

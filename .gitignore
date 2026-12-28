@@ -27,3 +27,6 @@ keystore.properties
 
 # CI
 android/app/release/
+# Build outputs — never commit the APK or dist artifacts
+dist/
+*.apk
