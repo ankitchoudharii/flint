@@ -206,26 +206,29 @@ impl DownloaderRegistry {
         }
     }
 
-    /// A safe name for `file_name` under the registry's directory: no path
-    /// separators, no control characters, no traversal (`.`/`..`), bounded
-    /// length (room for the `.id.part` suffix under a 255-byte name limit).
     fn safe_dest(&self, file_name: &str) -> PathBuf {
-        let mut clean = String::new();
-        for c in file_name.chars() {
-            if clean.len() >= 196 {
-                break;
-            }
-            if c.is_alphanumeric() || "*+-.() ".contains(c) {
-                clean.push(c);
-            }
+        self.dir.join(sanitize_file_name(file_name))
+    }
+}
+
+/// A safe name for `file_name`: no path separators, no control characters,
+/// no traversal (`.`/`..`), bounded length (room for the `.id.part` suffix
+/// under a 255-byte name limit).
+fn sanitize_file_name(file_name: &str) -> String {
+    let mut clean = String::new();
+    for c in file_name.chars() {
+        if clean.len() >= 196 {
+            break;
         }
-        let clean = clean.trim();
-        let clean = if clean.is_empty() || clean.trim_matches('.').is_empty() {
-            "download"
-        } else {
-            clean
-        };
-        self.dir.join(clean)
+        if c.is_alphanumeric() || "*+-.() ".contains(c) {
+            clean.push(c);
+        }
+    }
+    let clean = clean.trim();
+    if clean.is_empty() || clean.trim_matches('.').is_empty() {
+        "download".to_string()
+    } else {
+        clean.to_string()
     }
 }
 
@@ -365,4 +368,38 @@ async fn transfer(
 
     // Either a small file, a server without ranges, or the fallback: one stream.
     single::run_single_stream(task, client, cookies, opened).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names_are_sanitized() {
+        assert_eq!(sanitize_file_name("report.pdf"), "report.pdf");
+        assert_eq!(sanitize_file_name("report (1).pdf"), "report (1).pdf");
+        assert_eq!(sanitize_file_name("instalação ё.exe"), "instalação ё.exe");
+        // Traversal and separators can never escape the directory.
+        assert_eq!(sanitize_file_name("../../etc/passwd"), "....etcpasswd");
+        assert_eq!(sanitize_file_name("/absolute/path"), "absolutepath");
+        assert_eq!(sanitize_file_name(".."), "download");
+        assert_eq!(sanitize_file_name("..."), "download");
+        assert_eq!(sanitize_file_name(""), "download");
+        assert_eq!(sanitize_file_name("   "), "download");
+        // Control characters are dropped.
+        assert_eq!(sanitize_file_name("a\u{0}b\u{1}c"), "abc");
+        // The name is bounded, leaving room for the `.id.part` suffix.
+        let long = sanitize_file_name(&"x".repeat(500));
+        assert_eq!(long.len(), 196);
+        assert!(part_path_for(&Path::new("/d").join(long.as_str()), 7)
+            .to_string_lossy()
+            .len()
+            < 255);
+    }
+
+    #[test]
+    fn part_files_carry_the_id() {
+        let dest = Path::new("/d/file.bin");
+        assert_eq!(part_path_for(dest, 3), Path::new("/d/file.bin.3.part"));
+    }
 }

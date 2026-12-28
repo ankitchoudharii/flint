@@ -43,18 +43,29 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # The ubuntu-latest runner already ships the Android SDK at $ANDROID_HOME
+      # (sdkmanager under cmdline-tools/). The old `android-actions/setup-android`
+      # action is broken — it tries to install the removed `tools` package — so we
+      # drive sdkmanager directly instead of using any setup action.
       - name: Install NDK + platform + build-tools
         run: |
           set -euo pipefail
+          if [ -z "${ANDROID_HOME:-}" ]; then echo "ANDROID_HOME not set" >&2; exit 1; fi
           SDKMGR="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)"
-          if [ -z "$SDKMGR" ]; then echo "sdkmanager not found" >&2; exit 1; fi
+          if [ -z "$SDKMGR" ]; then
+            SDKMGR="$(find "$ANDROID_HOME" -name sdkmanager -type f 2>/dev/null | head -1)"
+          fi
+          if [ -z "$SDKMGR" ]; then echo "sdkmanager not found under $ANDROID_HOME" >&2; exit 1; fi
+          echo "Using sdkmanager: $SDKMGR"
           yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
-          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" >/dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
-          echo "NDK installed at $ANDROID_HOME/ndk/27.0.12077973"
+          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" 2>&1 | tail -3
+          NDK_DIR="$ANDROID_HOME/ndk/27.0.12077973"
+          if [ ! -d "$NDK_DIR" ]; then
+            NDK_DIR="$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)"
+          fi
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "NDK at $NDK_DIR"
 
       - name: Build Rust core (.so) with cargo-ndk
         env:
