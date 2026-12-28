@@ -1,13 +1,19 @@
 package dev.flint.browser.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import dev.flint.browser.data.ThemeMode
 
-// Flint brand: a struck-spark amber on calm charcoal.
+// Flint brand: a struck-spark amber on calm charcoal. Used when dynamic color is off.
 val SparkAmber = Color(0xFFFFA726)
 val SparkAmberDark = Color(0xFFFFB74D)
 val EmberDeep = Color(0xFFB45309)
@@ -48,13 +54,30 @@ private val DarkColors = darkColorScheme(
     onError = Color(0xFF690005),
 )
 
+/**
+ * Flint's theme. Resolves [ThemeMode] (system/light/dark) to a dark-or-light scheme,
+ * and — when [dynamicColor] is on and the device supports it (Android 12+) — pulls the
+ * whole palette from the user's wallpaper via Material You, exactly like Brave/Chrome.
+ * Falls back to the branded Flint scheme when dynamic color is off or unavailable.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FlintTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        content = content,
-    )
+    val darkTheme = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val context = LocalContext.current
+    val colorScheme: ColorScheme = when {
+        dynamicColor && darkTheme -> dynamicDarkColorScheme(context)
+        dynamicColor -> dynamicLightColorScheme(context)
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
+    MaterialTheme(colorScheme = colorScheme, content = content)
 }

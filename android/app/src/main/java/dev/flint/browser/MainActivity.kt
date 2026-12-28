@@ -6,6 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.ui.BrowserScreen
 import dev.flint.browser.ui.BrowserViewModel
 import dev.flint.browser.ui.theme.FlintTheme
@@ -24,7 +27,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleViewIntent(intent)
         setContent {
-            FlintTheme {
+            val settings by SettingsRepository.settings.collectAsStateWithLifecycle()
+            FlintTheme(
+                themeMode = settings.themeMode,
+                dynamicColor = settings.dynamicColor,
+            ) {
                 // Back handling (go back in page history, else exit) lives in
                 // BrowserScreen, which already collects the UI state.
                 BrowserScreen(viewModel = viewModel)

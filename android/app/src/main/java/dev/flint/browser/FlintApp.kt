@@ -2,6 +2,7 @@ package dev.flint.browser
 
 import android.app.Application
 import android.util.Log
+import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.jni.FlintCore
 import java.io.File
 
@@ -28,6 +29,11 @@ class FlintApp : Application() {
         } else {
             Log.e(TAG, "Flint engine FAILED to init — adblocking will be inert")
         }
+
+        // Load user settings (theme, privacy, search, …) and mirror engine-owned
+        // fields into Rust. Must run after nativeInit so the privacy level lands.
+        runCatching { SettingsRepository.init(this) }
+            .onFailure { Log.e(TAG, "settings init failed", it) }
     }
 
     override fun onTerminate() {
