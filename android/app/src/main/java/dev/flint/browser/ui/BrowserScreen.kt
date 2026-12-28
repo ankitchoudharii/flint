@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,10 @@ import dev.flint.browser.ui.components.WebViewContainer
 import dev.flint.browser.ui.screens.BookmarksScreen
 import dev.flint.browser.ui.screens.DownloadsScreen
 import dev.flint.browser.ui.screens.HistoryScreen
+import dev.flint.browser.ui.screens.ReaderScreen
+import dev.flint.browser.web.ReaderArticle
+import dev.flint.browser.web.ReaderMode
+import kotlinx.coroutines.launch
 
 /**
  * The whole browser UI: an address bar up top, the active page (or the new-tab
@@ -61,13 +66,17 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
     var showBookmarks by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
+    var showReader by remember { mutableStateOf(false) }
+    var readerArticle by remember { mutableStateOf<ReaderArticle?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     // Back closes the topmost layer first, then steps page history, else exits.
     BackHandler(
-        enabled = showBookmarks || showHistory || showDownloads || state.showTabs || state.canGoBack,
+        enabled = showReader || showBookmarks || showHistory || showDownloads || state.showTabs || state.canGoBack,
     ) {
         when {
+            showReader -> showReader = false
             showBookmarks -> showBookmarks = false
             showHistory -> showHistory = false
             showDownloads -> showDownloads = false
@@ -109,6 +118,23 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                         DropdownMenuItem(
                             text = { Text("Bookmark page") },
                             onClick = { menuExpanded = false; viewModel.bookmarkCurrentPage() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Reader mode") },
+                            enabled = !state.activeIsBlank,
+                            onClick = {
+                                menuExpanded = false
+                                val wv = viewModel.tabManager.activeWebView
+                                if (wv != null) {
+                                    scope.launch {
+                                        val article = ReaderMode.extract(wv)
+                                        if (article != null) {
+                                            readerArticle = article
+                                            showReader = true
+                                        }
+                                    }
+                                }
+                            },
                         )
                         DropdownMenuItem(
                             text = { Text("Bookmarks") },
@@ -207,6 +233,11 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
         }
         if (showDownloads) {
             DownloadsScreen(onBack = { showDownloads = false })
+        }
+        if (showReader) {
+            readerArticle?.let { article ->
+                ReaderScreen(article = article, onBack = { showReader = false })
+            }
         }
     }
 
