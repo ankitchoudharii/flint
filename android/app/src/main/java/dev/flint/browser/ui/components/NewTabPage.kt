@@ -1,5 +1,8 @@
 package dev.flint.browser.ui.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,9 +26,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,11 +59,20 @@ import org.json.JSONArray
 
 private const val TopSitesLimit = 12
 
-private data class TopSite(val url: String)
+private data class TopSite(val label: String, val url: String)
+
+private val StarterSites = listOf(
+    TopSite("Google", "https://www.google.com"),
+    TopSite("YouTube", "https://www.youtube.com"),
+    TopSite("GitHub", "https://github.com"),
+    TopSite("Wikipedia", "https://www.wikipedia.org"),
+    TopSite("Reddit", "https://www.reddit.com"),
+    TopSite("DuckDuckGo", "https://duckduckgo.com"),
+)
 
 /**
- * Minimal, Apple-inspired Start Page: pure neutral canvas, clean search pill,
- * and monochrome squircle Favorites grid with zero visual clutter.
+ * Minimal Apple-inspired Start Page: pure neutral canvas, clean squircle search
+ * bar, and host-deduplicated Favorites tiles with zero visual clutter.
  */
 @Composable
 fun NewTabPage(
@@ -75,7 +87,7 @@ fun NewTabPage(
     refreshTrigger: Int = 0,
 ) {
     var query by remember { mutableStateOf("") }
-    var sites by remember { mutableStateOf<List<TopSite>>(emptyList()) }
+    var sites by remember { mutableStateOf(StarterSites) }
     val isTablet = rememberIsTablet()
 
     LaunchedEffect(refreshTrigger, isPrivate) {
@@ -109,7 +121,7 @@ fun NewTabPage(
                     .widthIn(max = 560.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.VisibilityOff,
+                    imageVector = Icons.Rounded.VisibilityOff,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(22.dp),
@@ -142,7 +154,6 @@ fun NewTabPage(
 
         Spacer(Modifier.height(20.dp))
 
-        // Minimal Apple-style search bar
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -150,7 +161,8 @@ fun NewTabPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 560.dp)
-                .height(48.dp),
+                .height(48.dp)
+                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
         ) {
             Row(
                 modifier = Modifier
@@ -160,7 +172,7 @@ fun NewTabPage(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Search,
+                    imageVector = Icons.Rounded.Search,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
@@ -201,7 +213,7 @@ fun NewTabPage(
                         modifier = Modifier.size(28.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Close,
+                            imageVector = Icons.Rounded.Close,
                             contentDescription = "Clear",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
@@ -245,21 +257,22 @@ fun NewTabPage(
 
 @Composable
 private fun SiteTile(site: TopSite, onClick: () -> Unit) {
-    val host = remember(site.url) { UrlUtils.displayHost(site.url).removePrefix("www.") }
-    val letter = remember(host) { host.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() ?: '#' }
+    val letter = remember(site.label) {
+        site.label.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() ?: '#'
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
             modifier = Modifier.size(56.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -273,7 +286,7 @@ private fun SiteTile(site: TopSite, onClick: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = host,
+            text = site.label,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -284,43 +297,59 @@ private fun SiteTile(site: TopSite, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Deduplicate favorites by host (stripping `www.`) so repeated visits to the
+ * same site collapse into one clean root tile instead of showing multiple search URLs.
+ */
 private fun loadTopSites(): List<TopSite> {
-    val seen = mutableSetOf<String>()
+    val seenHosts = mutableSetOf<String>()
     val out = mutableListOf<TopSite>()
 
     runCatching {
         val json = runCatching { FlintCore.nativeGetBookmarks() }.getOrDefault("[]")
         val arr = JSONArray(json)
         for (i in 0 until arr.length()) {
-            val url = arr.getJSONObject(i).optString("url")
-            if (url.isBlank() || !seen.add(url)) continue
-            out += TopSite(url)
+            val o = arr.getJSONObject(i)
+            val url = o.optString("url")
+            if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) continue
+            val host = UrlUtils.displayHost(url).lowercase().removePrefix("www.")
+            if (host.isBlank() || !seenHosts.add(host)) continue
+            val label = o.optString("title").takeIf { it.isNotBlank() } ?: host
+            out += TopSite(label = label, url = url)
             if (out.size >= TopSitesLimit) return out
         }
     }
 
     runCatching {
-        val json = runCatching { FlintCore.nativeSearchHistory("", 40) }.getOrDefault("[]")
+        val json = runCatching { FlintCore.nativeSearchHistory("", 80) }.getOrDefault("[]")
         val arr = JSONArray(json)
         val counts = LinkedHashMap<String, Int>()
         val lastVisited = HashMap<String, Long>()
+        val rootUrlByHost = HashMap<String, String>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             val url = o.optString("url")
-            if (url.isBlank() || !seen.add(url)) continue
-            counts[url] = (counts[url] ?: 0) + 1
+            if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) continue
+            val rawHost = UrlUtils.displayHost(url).lowercase()
+            val cleanHost = rawHost.removePrefix("www.")
+            if (cleanHost.isBlank() || seenHosts.contains(cleanHost)) continue
+            counts[cleanHost] = (counts[cleanHost] ?: 0) + 1
             val at = o.optLong("visited_at", 0L)
-            if (at > (lastVisited[url] ?: 0L)) lastVisited[url] = at
+            if (at > (lastVisited[cleanHost] ?: 0L)) {
+                lastVisited[cleanHost] = at
+                rootUrlByHost[cleanHost] = "https://$rawHost"
+            }
         }
-        for (url in counts.keys.sortedWith { a, b ->
+        for (host in counts.keys.sortedWith { a, b ->
             val byCount = counts.getValue(b).compareTo(counts.getValue(a))
             if (byCount != 0) byCount
             else (lastVisited[b] ?: 0L).compareTo(lastVisited[a] ?: 0L)
         }) {
-            out += TopSite(url)
+            seenHosts.add(host)
+            out += TopSite(label = host, url = rootUrlByHost[host] ?: "https://$host")
             if (out.size >= TopSitesLimit) return out
         }
     }
 
-    return out.take(TopSitesLimit)
+    return if (out.isEmpty()) StarterSites else out.take(TopSitesLimit)
 }

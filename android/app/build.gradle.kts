@@ -21,8 +21,8 @@ android {
         applicationId = "dev.flint.browser"
         minSdk = 34          // Android 14 — the floor we care about
         targetSdk = 35       // Android 15
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
 
         ndk {
             // Single ABI: every Android 14+ device is arm64.

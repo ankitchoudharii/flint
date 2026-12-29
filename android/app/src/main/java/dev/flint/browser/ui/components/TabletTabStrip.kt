@@ -23,10 +23,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -122,7 +122,7 @@ fun TabletTabStrip(
                         modifier = Modifier.size(28.dp),
                     ) {
                         Icon(
-                            Icons.Filled.Add,
+                            Icons.Rounded.Add,
                             contentDescription = "New tab",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
@@ -177,7 +177,7 @@ private fun ChromeTabItem(
                 }
                 tab.isPrivate -> {
                     Icon(
-                        imageVector = Icons.Filled.VisibilityOff,
+                        imageVector = Icons.Rounded.VisibilityOff,
                         contentDescription = "Private tab",
                         modifier = Modifier.size(13.dp),
                         tint = contentColor,
@@ -190,13 +190,13 @@ private fun ChromeTabItem(
                         contentDescription = null,
                         modifier = Modifier
                             .size(14.dp)
-                            .clip(RoundedCornerShape(3.dp)),
+                            .clip(RoundedCornerShape(4.dp)),
                     )
                     Spacer(Modifier.width(7.dp))
                 }
                 !tab.isBlank -> {
                     Icon(
-                        imageVector = Icons.Filled.Public,
+                        imageVector = Icons.Rounded.Public,
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -223,7 +223,7 @@ private fun ChromeTabItem(
                     .clickable(onClick = onClose),
             ) {
                 Icon(
-                    Icons.Filled.Close,
+                    Icons.Rounded.Close,
                     contentDescription = "Close tab",
                     modifier = Modifier.size(13.dp),
                 )

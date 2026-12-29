@@ -9,7 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -17,8 +19,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,27 +42,27 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.ChromeReaderMode
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FindInPage
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ChromeReaderMode
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FindInPage
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -263,7 +265,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
 
     val animatedProgress by animateFloatAsState(
         targetValue = (state.progress.coerceIn(0, 100)) / 100f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "pageProgress",
     )
 
@@ -299,14 +301,14 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 enabled = state.canGoBack,
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                             }
                             IconButton(
                                 onClick = { viewModel.goForward() },
                                 enabled = state.canGoForward,
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
                             }
                             IconButton(
                                 onClick = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() },
@@ -314,7 +316,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 modifier = Modifier.size(38.dp),
                             ) {
                                 Icon(
-                                    if (state.isLoading) Icons.Filled.Close else Icons.Filled.Refresh,
+                                    if (state.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
                                     contentDescription = if (state.isLoading) "Stop" else "Reload",
                                 )
                             }
@@ -323,7 +325,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 enabled = !state.activeIsBlank,
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.Filled.Home, contentDescription = "Home")
+                                Icon(Icons.Rounded.Home, contentDescription = "Home")
                             }
                             Spacer(Modifier.size(4.dp))
                             Omnibox(
@@ -345,7 +347,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 enabled = !state.activeIsBlank,
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.Filled.Share, contentDescription = "Share")
+                                Icon(Icons.Rounded.Share, contentDescription = "Share")
                             }
                             IconButton(
                                 onClick = { viewModel.toggleTabs() },
@@ -413,7 +415,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 onClick = { viewModel.goHome() },
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.Filled.Home, contentDescription = "Home")
+                                Icon(Icons.Rounded.Home, contentDescription = "Home")
                             }
                         }
                         Omnibox(
@@ -700,25 +702,25 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
                             IconButton(onClick = { viewModel.goBack() }, enabled = state.canGoBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                             }
                             IconButton(onClick = { viewModel.goForward() }, enabled = state.canGoForward) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
                             }
                             IconButton(onClick = { viewModel.goHome() }, enabled = !state.activeIsBlank) {
-                                Icon(Icons.Filled.Home, contentDescription = "Home")
+                                Icon(Icons.Rounded.Home, contentDescription = "Home")
                             }
                             IconButton(
                                 onClick = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() },
                                 enabled = !state.activeIsBlank,
                             ) {
                                 Icon(
-                                    if (state.isLoading) Icons.Filled.Close else Icons.Filled.Refresh,
+                                    if (state.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
                                     contentDescription = if (state.isLoading) "Stop" else "Reload",
                                 )
                             }
                             IconButton(onClick = { viewModel.newTab() }) {
-                                Icon(Icons.Filled.Add, contentDescription = "New tab")
+                                Icon(Icons.Rounded.Add, contentDescription = "New tab")
                             }
                         }
                     }
@@ -761,7 +763,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
         sslChallenge?.let { challenge ->
             AlertDialog(
                 onDismissRequest = { viewModel.resolveSslChallenge(proceed = false) },
-                icon = { Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                 title = { Text("Your connection is not private") },
                 text = {
                     Text("Attackers might be trying to steal your information from ${challenge.host}. Proceed only if you trust this site.")
@@ -854,9 +856,11 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
             )
         }
 
-        // ---- Full-screen library layers with crisp transitions -------------
-        val layerEnter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 16 }
-        val layerExit = fadeOut(tween(140)) + slideOutVertically(tween(150)) { it / 16 }
+        // ---- Full-screen library layers with smooth iOS-style push transitions
+        val layerEnter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+            slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 5 }
+        val layerExit = fadeOut(tween(180)) +
+            slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 5 }
 
         AnimatedVisibility(visible = showBookmarks, enter = layerEnter, exit = layerExit) {
             BookmarksScreen(
@@ -913,12 +917,14 @@ private fun BrowserOverflowMenu(
             onClick = { onExpandChange(true) },
             modifier = Modifier.size(40.dp),
         ) {
-            Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+            Icon(Icons.Rounded.MoreHoriz, contentDescription = "More options")
         }
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { onExpandChange(false) },
-            modifier = Modifier.widthIn(min = 220.dp),
+            shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.widthIn(min = 224.dp),
         ) {
             // Chrome/Brave-style top horizontal action strip
             Row(
@@ -933,7 +939,7 @@ private fun BrowserOverflowMenu(
                     enabled = canGoForward,
                     modifier = Modifier.size(38.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
                 }
                 IconButton(
                     onClick = { onExpandChange(false); onBookmarkPage() },
@@ -941,7 +947,7 @@ private fun BrowserOverflowMenu(
                     modifier = Modifier.size(38.dp),
                 ) {
                     Icon(
-                        if (isBookmarked) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        if (isBookmarked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                         contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark page",
                         tint = if (isBookmarked) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface,
@@ -952,7 +958,7 @@ private fun BrowserOverflowMenu(
                     enabled = !isBlank,
                     modifier = Modifier.size(38.dp),
                 ) {
-                    Icon(Icons.Filled.Share, contentDescription = "Share")
+                    Icon(Icons.Rounded.Share, contentDescription = "Share")
                 }
                 IconButton(
                     onClick = { onExpandChange(false); onReloadOrStop() },
@@ -960,7 +966,7 @@ private fun BrowserOverflowMenu(
                     modifier = Modifier.size(38.dp),
                 ) {
                     Icon(
-                        if (isLoading) Icons.Filled.Close else Icons.Filled.Refresh,
+                        if (isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
                         contentDescription = if (isLoading) "Stop" else "Reload",
                     )
                 }
@@ -968,47 +974,47 @@ private fun BrowserOverflowMenu(
             HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("New tab") },
-                leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                 onClick = { onExpandChange(false); onNewTab() },
             )
             DropdownMenuItem(
                 text = { Text("New private tab") },
-                leadingIcon = { Icon(Icons.Filled.VisibilityOff, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.VisibilityOff, contentDescription = null) },
                 onClick = { onExpandChange(false); onNewPrivateTab() },
             )
             DropdownMenuItem(
                 text = { Text("Bookmarks") },
-                leadingIcon = { Icon(Icons.Filled.Bookmarks, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.Bookmarks, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenBookmarks() },
             )
             DropdownMenuItem(
                 text = { Text("History") },
-                leadingIcon = { Icon(Icons.Filled.History, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.History, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenHistory() },
             )
             DropdownMenuItem(
                 text = { Text("Downloads") },
-                leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenDownloads() },
             )
             HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Find in page") },
-                leadingIcon = { Icon(Icons.Filled.FindInPage, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.FindInPage, contentDescription = null) },
                 enabled = !isBlank,
                 onClick = { onExpandChange(false); onFindInPage() },
             )
             DropdownMenuItem(
                 text = { Text("Reader mode") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ChromeReaderMode, contentDescription = null) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ChromeReaderMode, contentDescription = null) },
                 enabled = !isBlank,
                 onClick = { onExpandChange(false); onReaderMode() },
             )
             DropdownMenuItem(
                 text = { Text("Desktop site") },
-                leadingIcon = { Icon(Icons.Filled.DesktopWindows, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.DesktopWindows, contentDescription = null) },
                 trailingIcon = if (desktopMode) {
-                    { Icon(Icons.Filled.Check, contentDescription = "Enabled", tint = MaterialTheme.colorScheme.primary) }
+                    { Icon(Icons.Rounded.Check, contentDescription = "Enabled", tint = MaterialTheme.colorScheme.primary) }
                 } else null,
                 enabled = !isBlank,
                 onClick = { onExpandChange(false); onToggleDesktopMode() },
@@ -1016,7 +1022,7 @@ private fun BrowserOverflowMenu(
             HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Settings") },
-                leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenSettings() },
             )
         }
@@ -1040,7 +1046,7 @@ private fun PageErrorOverlay(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
-            imageVector = Icons.Filled.Warning,
+            imageVector = Icons.Rounded.Warning,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(44.dp),
@@ -1081,7 +1087,7 @@ private fun BraveShieldsButton(
             .clickable(enabled = enabled, onClick = onClick),
     ) {
         Icon(
-            imageVector = Icons.Filled.Shield,
+            imageVector = Icons.Rounded.Shield,
             contentDescription = if (blockedCount > 0) "Shields ($blockedCount blocked)" else "Flint Shields",
             tint = if (enabled) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),

@@ -67,7 +67,7 @@ private val DownloadState.isTerminal: Boolean
  */
 object DownloadCoordinator {
 
-    private const val CHANNEL_ID = "flint_downloads"
+    const val CHANNEL_ID = "flint_downloads"
     private const val POLL_INTERVAL_MS = 450L
     private const val STALL_TIMEOUT_MS = 90_000L
     private const val NOTIF_THROTTLE_MS = 650L
@@ -88,6 +88,10 @@ object DownloadCoordinator {
     fun init(context: Context) {
         val ctx = context.applicationContext
         appContext = ctx
+        ensureChannel(ctx)
+    }
+
+    fun ensureChannel(ctx: Context) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             val channel = NotificationChannel(
@@ -118,6 +122,7 @@ object DownloadCoordinator {
             downloads.add(0, item)
             _items.value = downloads.toList()
         }
+        appContext?.let { DownloadForegroundService.start(it, fileName) }
         postNotification(item, force = true)
         beginPolling()
         return id
@@ -250,6 +255,7 @@ object DownloadCoordinator {
                     delay(POLL_INTERVAL_MS)
                 }
                 synchronized(lock) { pollJob = null }
+                appContext?.let { DownloadForegroundService.stop(it) }
             }
         }
     }

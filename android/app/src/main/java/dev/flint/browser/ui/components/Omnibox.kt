@@ -1,6 +1,9 @@
 package dev.flint.browser.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,16 +24,16 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.NorthWest
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,16 +49,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -67,13 +76,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
-/** How long we wait after the last keystroke before querying the data sources. */
-private const val SUGGESTION_DEBOUNCE_MS = 160L
-
-/** Hard cap on the number of history/bookmark rows shown. */
+private const val SUGGESTION_DEBOUNCE_MS = 140L
 private const val MAX_SUGGESTIONS = 8
-
-/** Rows requested from the history table per keystroke (cheap local SQLite read). */
 private const val HISTORY_FETCH_LIMIT = 40
 
 private enum class SuggestionKind { HISTORY, BOOKMARK, SEARCH }
@@ -85,9 +89,9 @@ private data class Suggestion(
 )
 
 /**
- * Compact pill-shaped address bar. Shows the active tab's URL, becomes editable on tap,
- * and sends whatever is typed to [onNavigate]. Runs suggestion queries off the main thread
- * and opens the suggestions popup above or below depending on [popupAbove].
+ * Apple/Chromium-inspired rounded address bar.
+ * - Unfocused: renders crisp annotated URL (`domain` in primary text + `/path?query` in muted text) with ellipsis.
+ * - Focused: activates `BasicTextField` with the full URL selected and debounced local suggestions.
  */
 @Composable
 fun Omnibox(
@@ -111,15 +115,15 @@ fun Omnibox(
 
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     var fieldWidth by remember { mutableStateOf<Dp?>(null) }
     var fieldHeightPx by remember { mutableIntStateOf(0) }
 
-    // Mirror the active tab's full display URL into the field whenever we're not editing.
+    // Keep text synced when not editing.
     LaunchedEffect(activeUrl, activeTabId, isBlank, focused) {
         if (!focused) {
-            val display = if (isBlank) "" else UrlUtils.displayUrl(activeUrl)
-            text = TextFieldValue(display)
+            text = TextFieldValue(if (isBlank) "" else activeUrl)
         }
     }
 
@@ -141,7 +145,7 @@ fun Omnibox(
         }
     }
 
-    BackHandler(enabled = showSuggestions) {
+    BackHandler(enabled = showSuggestions || focused) {
         showSuggestions = false
         focusManager.clearFocus()
     }
@@ -167,12 +171,13 @@ fun Omnibox(
             border = BorderStroke(
                 width = if (focused) 1.dp else 0.5.dp,
                 color = if (focused) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
             ),
             tonalElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp),
+                .height(40.dp)
+                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
         ) {
             Row(
                 modifier = Modifier
@@ -190,10 +195,10 @@ fun Omnibox(
                 ) {
                     Icon(
                         imageVector = when {
-                            isPrivate && (isBlank || focused) -> Icons.Filled.VisibilityOff
-                            isBlank || focused -> Icons.Filled.Search
-                            isHttps -> Icons.Filled.Lock
-                            else -> Icons.Filled.LockOpen
+                            isPrivate && (isBlank || focused) -> Icons.Rounded.VisibilityOff
+                            isBlank || focused -> Icons.Rounded.Search
+                            isHttps -> Icons.Rounded.Lock
+                            else -> Icons.Rounded.LockOpen
                         },
                         contentDescription = when {
                             isPrivate -> "Private tab"
@@ -211,23 +216,20 @@ fun Omnibox(
                 }
 
                 Box(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(enabled = !focused) {
+                            focusRequester.requestFocus()
+                        },
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (text.text.isEmpty()) {
-                        Text(
-                            text = "Search or type URL",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    // Always mount BasicTextField so FocusRequester works instantly on tap.
                     BasicTextField(
                         value = text,
                         onValueChange = { text = it },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(focusRequester)
                             .onFocusChanged {
                                 val newlyFocused = it.isFocused
                                 if (newlyFocused && !focused) {
@@ -243,9 +245,10 @@ fun Omnibox(
                             },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (focused) MaterialTheme.colorScheme.onSurface
+                            else androidx.compose.ui.graphics.Color.Transparent,
                         ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(
                             onGo = { navigate(text.text) },
@@ -253,6 +256,59 @@ fun Omnibox(
                             onDone = { navigate(text.text) },
                         ),
                     )
+
+                    if (!focused) {
+                        if (isBlank) {
+                            Text(
+                                text = "Search or enter website",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            val display = remember(activeUrl) { UrlUtils.displayUrl(activeUrl) }
+                            val host = remember(activeUrl) { UrlUtils.displayHost(activeUrl) }
+                            val annotated = remember(display, host) {
+                                buildAnnotatedString {
+                                    val hostIdx = if (host.isNotBlank()) display.indexOf(host) else -1
+                                    if (hostIdx >= 0) {
+                                        if (hostIdx > 0) {
+                                            withStyle(SpanStyle(color = androidx.compose.ui.graphics.Color.Unspecified)) {
+                                                append(display.substring(0, hostIdx))
+                                            }
+                                        }
+                                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) {
+                                            append(host)
+                                        }
+                                        val restStart = hostIdx + host.length
+                                        if (restStart < display.length) {
+                                            withStyle(SpanStyle(color = androidx.compose.ui.graphics.Color.Unspecified.copy(alpha = 0.62f))) {
+                                                append(display.substring(restStart))
+                                            }
+                                        }
+                                    } else {
+                                        append(display)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = annotated,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else if (text.text.isEmpty()) {
+                        Text(
+                            text = "Search or enter website",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 if (focused && text.text.isNotEmpty()) {
@@ -261,7 +317,7 @@ fun Omnibox(
                         modifier = Modifier.size(28.dp),
                     ) {
                         Icon(
-                            Icons.Filled.Close,
+                            Icons.Rounded.Close,
                             contentDescription = "Clear",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
@@ -273,9 +329,9 @@ fun Omnibox(
                         modifier = Modifier.size(28.dp),
                     ) {
                         Icon(
-                            imageVector = if (isBookmarked) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            imageVector = if (isBookmarked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                             contentDescription = if (isBookmarked) "Remove bookmark" else "Add bookmark",
-                            tint = if (isBookmarked) MaterialTheme.colorScheme.primary
+                            tint = if (isBookmarked) MaterialTheme.colorScheme.onSurface
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
@@ -292,10 +348,11 @@ fun Omnibox(
             ) {
                 Surface(
                     modifier = Modifier.width(fieldWidth ?: Dp.Unspecified),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 4.dp,
-                    shadowElevation = 8.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                    tonalElevation = 2.dp,
+                    shadowElevation = 10.dp,
                 ) {
                     LazyColumn(
                         modifier = Modifier.heightIn(max = 320.dp),
@@ -314,9 +371,7 @@ fun Omnibox(
                                             selection = TextRange(suggestion.url.length),
                                         )
                                     }
-                                } else {
-                                    null
-                                },
+                                } else null,
                             )
                         }
                     }
@@ -333,20 +388,20 @@ private fun SuggestionRow(
     onFill: (() -> Unit)? = null,
 ) {
     val icon = when (suggestion.kind) {
-        SuggestionKind.HISTORY -> Icons.Filled.History
-        SuggestionKind.BOOKMARK -> Icons.Filled.Bookmark
-        SuggestionKind.SEARCH -> Icons.Filled.Search
+        SuggestionKind.HISTORY -> Icons.Rounded.History
+        SuggestionKind.BOOKMARK -> Icons.Rounded.Bookmark
+        SuggestionKind.SEARCH -> Icons.Rounded.Search
     }
     val kindLabel = when (suggestion.kind) {
         SuggestionKind.HISTORY -> "History"
         SuggestionKind.BOOKMARK -> "Bookmark"
-        SuggestionKind.SEARCH -> "Web search"
+        SuggestionKind.SEARCH -> "Search"
     }
     val primary = suggestion.title?.takeIf { it.isNotBlank() }
-        ?: UrlUtils.displayHost(suggestion.url)
+        ?: UrlUtils.displayUrl(suggestion.url)
     val secondary = when (suggestion.kind) {
         SuggestionKind.SEARCH -> kindLabel
-        else -> UrlUtils.displayHost(suggestion.url)
+        else -> UrlUtils.displayUrl(suggestion.url)
     }
     Row(
         modifier = Modifier
@@ -384,7 +439,7 @@ private fun SuggestionRow(
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.NorthWest,
+                    imageVector = Icons.Rounded.NorthWest,
                     contentDescription = "Fill URL",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),

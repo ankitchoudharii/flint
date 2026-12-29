@@ -23,9 +23,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -109,7 +109,7 @@ fun TabGrid(
                     onClick = { showPrivate = true },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Filled.VisibilityOff,
+                            imageVector = Icons.Rounded.VisibilityOff,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
@@ -140,7 +140,7 @@ fun TabGrid(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Add,
+                        imageVector = Icons.Rounded.Add,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -186,7 +186,7 @@ fun TabGrid(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
-                        imageVector = if (showPrivate) Icons.Filled.VisibilityOff else Icons.Filled.Add,
+                        imageVector = if (showPrivate) Icons.Rounded.VisibilityOff else Icons.Rounded.Add,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(36.dp),
@@ -307,7 +307,7 @@ private fun TabCard(
                 )
                 IconButton(onClick = onClose, modifier = Modifier.size(28.dp)) {
                     Icon(
-                        Icons.Filled.Close,
+                        Icons.Rounded.Close,
                         contentDescription = "Close tab",
                         tint = if (isActive) {
                             MaterialTheme.colorScheme.onPrimaryContainer

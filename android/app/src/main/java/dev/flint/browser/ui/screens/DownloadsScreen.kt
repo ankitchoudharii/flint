@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,15 +31,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.VideoFile
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -94,7 +97,7 @@ fun DownloadsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
             }
             Text(
                 text = "Downloads",
@@ -141,7 +144,7 @@ private fun EmptyState(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(
-            Icons.Filled.Download,
+            Icons.Rounded.Download,
             contentDescription = null,
             modifier = Modifier.size(44.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -168,7 +171,9 @@ private fun DownloadCard(item: DownloadItem) {
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
             Row(
@@ -308,13 +313,13 @@ private fun DownloadCard(item: DownloadItem) {
 
 private fun iconForFileName(name: String): ImageVector {
     return when (name.substringAfterLast('.', "").lowercase()) {
-        "png", "jpg", "jpeg", "gif", "webp", "svg", "heic" -> Icons.Filled.Image
-        "mp4", "mkv", "webm", "mov", "avi" -> Icons.Filled.VideoFile
-        "mp3", "wav", "ogg", "flac", "m4a", "aac" -> Icons.Filled.AudioFile
-        "pdf", "doc", "docx", "txt", "md", "csv", "xls", "xlsx", "ppt" -> Icons.Filled.Description
-        "zip", "rar", "7z", "tar", "gz", "xz" -> Icons.Filled.FolderZip
-        "apk" -> Icons.Filled.Android
-        else -> Icons.Filled.InsertDriveFile
+        "png", "jpg", "jpeg", "gif", "webp", "svg", "heic" -> Icons.Rounded.Image
+        "mp4", "mkv", "webm", "mov", "avi" -> Icons.Rounded.VideoFile
+        "mp3", "wav", "ogg", "flac", "m4a", "aac" -> Icons.Rounded.AudioFile
+        "pdf", "doc", "docx", "txt", "md", "csv", "xls", "xlsx", "ppt" -> Icons.Rounded.Description
+        "zip", "rar", "7z", "tar", "gz", "xz" -> Icons.Rounded.FolderZip
+        "apk" -> Icons.Rounded.Android
+        else -> Icons.AutoMirrored.Rounded.InsertDriveFile
     }
 }
 
