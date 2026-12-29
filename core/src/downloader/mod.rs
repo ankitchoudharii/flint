@@ -217,6 +217,16 @@ impl DownloaderRegistry {
         self.tasks.read().get(&id).map(|task| task.dest.clone())
     }
 
+    /// Bytes downloaded so far and total expected bytes (0 when unknown).
+    pub fn byte_counts(&self, id: u64) -> Option<(u64, u64)> {
+        self.tasks.read().get(&id).map(|task| {
+            (
+                task.downloaded.load(Ordering::Relaxed),
+                task.total.load(Ordering::Relaxed),
+            )
+        })
+    }
+
     /// Cancel every download (e.g. on engine shutdown). Idempotent.
     pub fn shutdown_all(&self) {
         for task in self.tasks.read().values() {

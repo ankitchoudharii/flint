@@ -387,6 +387,30 @@ pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeDownloadPath<'
     to_jstring(&mut env, path)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeDownloadBytes<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+) -> jlong {
+    Engine::downloader()
+        .and_then(|reg| reg.byte_counts(id as u64))
+        .map(|(done, _)| done as jlong)
+        .unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeDownloadTotalBytes<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+) -> jlong {
+    Engine::downloader()
+        .and_then(|reg| reg.byte_counts(id as u64))
+        .map(|(_, total)| total as jlong)
+        .unwrap_or(0)
+}
+
 // ------------------------------------------------------------------- storage
 
 #[no_mangle]

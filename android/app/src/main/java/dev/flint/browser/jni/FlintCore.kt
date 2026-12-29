@@ -72,6 +72,8 @@ object FlintCore {
 
     /** Absolute path of the completed download's file, or "" when unknown. */
     @JvmStatic external fun nativeDownloadPath(id: Long): String
+    @JvmStatic external fun nativeDownloadBytes(id: Long): Long
+    @JvmStatic external fun nativeDownloadTotalBytes(id: Long): Long
 
     // ---- storage ---------------------------------------------------------
 

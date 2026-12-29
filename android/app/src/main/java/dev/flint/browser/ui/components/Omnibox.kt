@@ -115,10 +115,10 @@ fun Omnibox(
     var fieldWidth by remember { mutableStateOf<Dp?>(null) }
     var fieldHeightPx by remember { mutableIntStateOf(0) }
 
-    // Mirror the active tab's display host into the field whenever we're not editing.
+    // Mirror the active tab's full display URL into the field whenever we're not editing.
     LaunchedEffect(activeUrl, activeTabId, isBlank, focused) {
         if (!focused) {
-            val display = if (isBlank) "" else UrlUtils.displayHost(activeUrl)
+            val display = if (isBlank) "" else UrlUtils.displayUrl(activeUrl)
             text = TextFieldValue(display)
         }
     }

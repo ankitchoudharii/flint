@@ -381,15 +381,33 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
             } else if (!useBottomToolbar) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 1.dp,
+                    tonalElevation = 0.dp,
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.statusBars)
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .background(
+                                if (settings.showTabStrip) MaterialTheme.colorScheme.surfaceContainerHighest
+                                else MaterialTheme.colorScheme.surface,
+                            )
+                            .windowInsetsPadding(WindowInsets.statusBars),
                     ) {
+                        if (settings.showTabStrip) {
+                            TabletTabStrip(
+                                tabs = state.tabs,
+                                activeTabId = state.activeTabId,
+                                onSelect = { viewModel.selectTab(it) },
+                                onClose = { viewModel.closeTab(it) },
+                                onNewTab = { viewModel.newTab() },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                         if (!state.activeIsBlank) {
                             IconButton(
                                 onClick = { viewModel.goHome() },
@@ -441,15 +459,29 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             onOpenDownloads = { showDownloads = true },
                             onOpenSettings = { showSettings = true },
                         )
+                        }
                     }
                 }
             } else {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
+                        .background(
+                            if (settings.showTabStrip) MaterialTheme.colorScheme.surfaceContainerHighest
+                            else MaterialTheme.colorScheme.surface,
+                        )
                         .windowInsetsPadding(WindowInsets.statusBars),
-                )
+                ) {
+                    if (settings.showTabStrip) {
+                        TabletTabStrip(
+                            tabs = state.tabs,
+                            activeTabId = state.activeTabId,
+                            onSelect = { viewModel.selectTab(it) },
+                            onClose = { viewModel.closeTab(it) },
+                            onNewTab = { viewModel.newTab() },
+                        )
+                    }
+                }
             }
 
             if (!useBottomToolbar) {

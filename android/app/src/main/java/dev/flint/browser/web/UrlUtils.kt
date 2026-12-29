@@ -88,4 +88,26 @@ object UrlUtils {
         if (t.startsWith("data:") || t.startsWith("javascript:")) return t.take(48)
         return runCatching { Uri.parse(normalize(t)).host?.takeIf { it.isNotBlank() } }.getOrNull() ?: t
     }
+
+    /**
+     * Chromium/Brave-style omnibox display URL: keeps domain + path + query
+     * (e.g. `google.com/search?q=flint`), stripping `https://` and bare root `/`.
+     */
+    fun displayUrl(url: String): String {
+        val t = url.trim()
+        if (t.isEmpty()) return ""
+        if (t.startsWith("flint://") || t.startsWith("about:")) return t
+        if (t.startsWith("data:") || t.startsWith("javascript:")) return t.take(64)
+        val withoutHttps = if (t.startsWith("https://", ignoreCase = true)) {
+            t.substring(8)
+        } else {
+            t
+        }
+        val slashIdx = withoutHttps.indexOf('/')
+        return if (slashIdx >= 0 && slashIdx == withoutHttps.length - 1) {
+            withoutHttps.substring(0, slashIdx)
+        } else {
+            withoutHttps
+        }
+    }
 }

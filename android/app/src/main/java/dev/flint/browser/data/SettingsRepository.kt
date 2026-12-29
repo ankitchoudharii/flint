@@ -29,6 +29,7 @@ data class FlintSettings(
     val dynamicColor: Boolean = false,
     val darkWebContent: Boolean = false,
     val toolbarPosition: ToolbarPosition = ToolbarPosition.TOP,
+    val showTabStrip: Boolean = true,
     val showBookmarksBar: Boolean = true,
     val textZoomPercent: Int = 100,
     val pageZoomPercent: Int = 100,
@@ -104,6 +105,7 @@ object SettingsRepository {
             dynamicColor = p.getBoolean("dynamicColor", d.dynamicColor),
             darkWebContent = p.getBoolean("darkWebContent", d.darkWebContent),
             toolbarPosition = enumOr(p.getString("toolbarPosition", null), d.toolbarPosition),
+            showTabStrip = p.getBoolean("showTabStrip", d.showTabStrip),
             showBookmarksBar = p.getBoolean("showBookmarksBar", d.showBookmarksBar),
             textZoomPercent = p.getInt("textZoomPercent", d.textZoomPercent).coerceIn(50, 300),
             pageZoomPercent = p.getInt("pageZoomPercent", d.pageZoomPercent).coerceIn(25, 500),
@@ -125,6 +127,7 @@ object SettingsRepository {
             .putBoolean("dynamicColor", s.dynamicColor)
             .putBoolean("darkWebContent", s.darkWebContent)
             .putString("toolbarPosition", s.toolbarPosition.name)
+            .putBoolean("showTabStrip", s.showTabStrip)
             .putBoolean("showBookmarksBar", s.showBookmarksBar)
             .putInt("textZoomPercent", s.textZoomPercent)
             .putInt("pageZoomPercent", s.pageZoomPercent)

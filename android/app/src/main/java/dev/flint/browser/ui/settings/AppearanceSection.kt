@@ -45,6 +45,12 @@ fun AppearanceSection() {
             onSelect = { pos -> SettingsRepository.update { it.copy(toolbarPosition = pos) } },
         )
         SettingToggle(
+            title = "Tab strip on top",
+            subtitle = "Show Chromium-style tabs at the top of the screen",
+            checked = settings.showTabStrip,
+            onChange = { v -> SettingsRepository.update { it.copy(showTabStrip = v) } },
+        )
+        SettingToggle(
             title = "Bookmarks bar",
             subtitle = "Show your bookmarks under the address bar",
             checked = settings.showBookmarksBar,

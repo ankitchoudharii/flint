@@ -1,8 +1,13 @@
 package dev.flint.browser.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,19 +21,27 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,25 +50,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.flint.browser.ui.theme.TabletContentMaxWidth
 import dev.flint.browser.web.DownloadCoordinator
 import dev.flint.browser.web.DownloadItem
 import dev.flint.browser.web.DownloadState
 import dev.flint.browser.web.UrlUtils
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.FileProvider
 import java.io.File
 
 /**
- * Downloads for this app session: one card per download with live progress,
- * pause/resume/cancel, and a share placeholder for finished files. Engine
- * polling starts when the screen enters composition and stops when it leaves.
+ * Chromium/Brave-style Downloads screen: file-type icon badges, live
+ * downloaded/total MB, speed & ETA, progress bars, and Open/Share/Pause/Retry/Remove.
  */
 @Composable
 fun DownloadsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -74,7 +85,6 @@ fun DownloadsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             .background(MaterialTheme.colorScheme.background),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // ---- top bar ----------------------------------------------------------
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -98,7 +108,6 @@ fun DownloadsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
 
-        // ---- list or empty state ----------------------------------------------
         if (items.isEmpty()) {
             EmptyState(modifier = Modifier.weight(1f).fillMaxWidth())
         } else {
@@ -109,12 +118,12 @@ fun DownloadsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     .widthIn(max = TabletContentMaxWidth)
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(
-                    start = 12.dp,
+                    start = 14.dp,
                     top = 12.dp,
-                    end = 12.dp,
-                    bottom = 12.dp + navBottom,
+                    end = 14.dp,
+                    bottom = 16.dp + navBottom,
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(items, key = { it.id }) { item ->
                     DownloadCard(item)
@@ -134,18 +143,18 @@ private fun EmptyState(modifier: Modifier = Modifier) {
         Icon(
             Icons.Filled.Download,
             contentDescription = null,
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.size(44.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "No downloads",
+            text = "No downloads yet",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Files you download will show up here.",
+            text = "Downloaded files are saved to Downloads/Flint.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -155,67 +164,106 @@ private fun EmptyState(modifier: Modifier = Modifier) {
 @Composable
 private fun DownloadCard(item: DownloadItem) {
     val context = LocalContext.current
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-            Text(
-                text = item.fileName,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = UrlUtils.displayHost(item.url),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            // Determinate once the engine knows a size; indeterminate only
-            // while actually fetching; nothing once the item is parked or done.
-            when {
-                item.progress >= 0f -> LinearProgressIndicator(
-                    progress = { item.progress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                item.state == DownloadState.Downloading -> LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            Spacer(Modifier.height(6.dp))
-
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = item.state.label(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = item.state.stateColor(),
-                    modifier = Modifier.weight(1f),
-                )
-                if (item.progress >= 0f) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = iconForFileName(item.fileName),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.fileName,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = UrlUtils.displayHost(item.url),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (item.progress >= 0f && item.state == DownloadState.Downloading) {
                     Text(
                         text = "${(item.progress * 100).toInt()}%",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
+
+            if (item.state == DownloadState.Downloading || item.state == DownloadState.Paused) {
+                Spacer(Modifier.height(10.dp))
+                if (item.progress >= 0f) {
+                    LinearProgressIndicator(
+                        progress = { item.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                    )
+                } else if (item.state == DownloadState.Downloading) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            val detailText = when (item.state) {
+                DownloadState.Downloading -> DownloadCoordinator.formatProgressSubtitle(item)
+                DownloadState.Paused -> {
+                    val sz = if (item.totalBytes > 0) {
+                        "${DownloadCoordinator.formatBytes(item.downloadedBytes)} / ${DownloadCoordinator.formatBytes(item.totalBytes)}"
+                    } else DownloadCoordinator.formatBytes(item.downloadedBytes)
+                    "Paused • $sz"
+                }
+                DownloadState.Completed -> {
+                    val sz = if (item.totalBytes > 0) DownloadCoordinator.formatBytes(item.totalBytes)
+                    else if (item.downloadedBytes > 0) DownloadCoordinator.formatBytes(item.downloadedBytes)
+                    else null
+                    if (sz != null) "$sz • Downloads/Flint" else "Completed • Downloads/Flint"
+                }
+                DownloadState.Cancelled -> "Cancelled"
+                DownloadState.Failed -> "Failed"
+            }
+
+            Text(
+                text = detailText,
+                style = MaterialTheme.typography.labelMedium,
+                color = item.state.stateColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
 
             val active = item.state == DownloadState.Downloading ||
                 item.state == DownloadState.Paused
             val canOpen = item.state == DownloadState.Completed &&
                 (item.publicUri != null || item.localPath.isNotBlank())
-            Spacer(Modifier.height(2.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -258,12 +306,18 @@ private fun DownloadCard(item: DownloadItem) {
     }
 }
 
-/**
- * Hand a finished file to another app through the FileProvider the manifest
- * already declares. `localPath` points into the engine's download dir, which the
- * provider's `files-path` root covers, so the file is served as a content:// URI
- * with a read grant — no raw file:// exposure, no broad storage permission.
- */
+private fun iconForFileName(name: String): ImageVector {
+    return when (name.substringAfterLast('.', "").lowercase()) {
+        "png", "jpg", "jpeg", "gif", "webp", "svg", "heic" -> Icons.Filled.Image
+        "mp4", "mkv", "webm", "mov", "avi" -> Icons.Filled.VideoFile
+        "mp3", "wav", "ogg", "flac", "m4a", "aac" -> Icons.Filled.AudioFile
+        "pdf", "doc", "docx", "txt", "md", "csv", "xls", "xlsx", "ppt" -> Icons.Filled.Description
+        "zip", "rar", "7z", "tar", "gz", "xz" -> Icons.Filled.FolderZip
+        "apk" -> Icons.Filled.Android
+        else -> Icons.Filled.InsertDriveFile
+    }
+}
+
 private fun openOrShare(context: Context, publicUri: Uri?, path: String, share: Boolean) {
     val uri = publicUri ?: run {
         if (path.isBlank()) return
@@ -293,19 +347,11 @@ private fun openOrShare(context: Context, publicUri: Uri?, path: String, share: 
     }
 }
 
-private fun DownloadState.label(): String = when (this) {
-    DownloadState.Downloading -> "Downloading"
-    DownloadState.Paused -> "Paused"
-    DownloadState.Completed -> "Completed"
-    DownloadState.Cancelled -> "Cancelled"
-    DownloadState.Failed -> "Failed"
-}
-
 @Composable
 private fun DownloadState.stateColor(): Color = when (this) {
-    DownloadState.Downloading -> MaterialTheme.colorScheme.primary
+    DownloadState.Downloading -> MaterialTheme.colorScheme.onSurface
     DownloadState.Paused -> MaterialTheme.colorScheme.onSurfaceVariant
-    DownloadState.Completed -> MaterialTheme.colorScheme.primary
+    DownloadState.Completed -> MaterialTheme.colorScheme.onSurfaceVariant
     DownloadState.Cancelled -> MaterialTheme.colorScheme.onSurfaceVariant
     DownloadState.Failed -> MaterialTheme.colorScheme.error
 }
