@@ -32,10 +32,13 @@ object FlintCore {
      * `resourceType` mirrors `adblock::ResourceType::to_jni()` (0 main frame …).
      */
     @JvmStatic external fun nativeShouldBlock(url: String, resourceType: Int): Boolean
+    @JvmStatic external fun nativeShouldBlockForPage(url: String, pageDomain: String, resourceType: Int): Boolean
 
     @JvmStatic external fun nativeBlockedCount(): Int
     @JvmStatic external fun nativeResetBlockedCount()
     @JvmStatic external fun nativeSetSiteShield(domain: String, enabled: Boolean)
+    @JvmStatic external fun nativeGetSiteShield(domain: String): Boolean
+    @JvmStatic external fun nativeSetAdblockTier(tier: Int)
     @JvmStatic external fun nativeAddCustomRules(rules: String)
 
     // ---- privacy ---------------------------------------------------------
@@ -49,6 +52,7 @@ object FlintCore {
 
     /** 0 = Standard, 1 = Strict, 2 = Custom, 3 = Balanced. */
     @JvmStatic external fun nativeSetPrivacyLevel(level: Int)
+    @JvmStatic external fun nativeSetSendDoNotTrack(enabled: Boolean)
 
     // ---- downloader ------------------------------------------------------
 

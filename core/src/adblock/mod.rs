@@ -138,21 +138,32 @@ impl AdblockEngine {
 
     /// True when the request for `url` (of type `ty`) should be blocked.
     ///
-    /// Runs on every request: no network, no disk, no heap allocation on the
-    /// common path. Per-site shield overrides (shields off for a site) allow
-    /// everything from that site; exception rules always win over block
-    /// rules. Note: `should_block` receives no page origin, so `$third-party`
-    /// rules are applied unconditionally (documented limitation).
+    /// Checks `site_shields` against both the page origin (when provided) and
+    /// the request host so turning Shields Down on a site allows all third-party
+    /// resources on that site.
     pub fn should_block(&self, url: &str, ty: ResourceType) -> bool {
+        self.should_block_for_page(url, None, ty)
+    }
+
+    pub fn should_block_for_page(
+        &self,
+        url: &str,
+        page_domain: Option<&str>,
+        ty: ResourceType,
+    ) -> bool {
         let Some(host) = Self::extract_host(url) else {
             return false;
         };
 
-        // Per-site shield: if the user turned shields off for the site this
-        // request belongs to, allow. The most specific (longest) matching
-        // override wins.
         {
             let shields = self.site_shields.read();
+            if let Some(page) = page_domain.map(normalize_site).filter(|s| !s.is_empty()) {
+                if let Some(enabled) = best_shield(&shields, &page) {
+                    if !enabled {
+                        return false;
+                    }
+                }
+            }
             if let Some(enabled) = best_shield(&shields, &host) {
                 if !enabled {
                     return false;
@@ -166,6 +177,15 @@ impl AdblockEngine {
             self.blocked.fetch_add(1, Ordering::Relaxed);
         }
         blocked
+    }
+
+    pub fn is_site_shield_enabled(&self, domain: &str) -> bool {
+        let site = normalize_site(domain);
+        if site.is_empty() {
+            return true;
+        }
+        let shields = self.site_shields.read();
+        best_shield(&shields, &site).unwrap_or(true)
     }
 
     pub fn blocked_count(&self) -> u64 {

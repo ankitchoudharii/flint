@@ -1,5 +1,6 @@
 package dev.flint.browser.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
@@ -22,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -32,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.flint.browser.jni.FlintCore
@@ -48,7 +52,10 @@ fun SiteShieldSheet(
     url: String,
     blockedCount: Int,
     desktopMode: Boolean,
+    httpsOnly: Boolean = true,
+    blockThirdPartyCookies: Boolean = true,
     onToggleDesktopMode: () -> Unit,
+    onShieldsToggled: () -> Unit = {},
     onCopyLink: () -> Unit,
     onShare: () -> Unit,
     onDismiss: () -> Unit,
@@ -57,7 +64,12 @@ fun SiteShieldSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val domain = remember(url) { UrlUtils.displayHost(url) }
     val isSecure = remember(url) { url.startsWith("https://", ignoreCase = true) }
-    var shieldsEnabled by remember(domain) { mutableStateOf(true) }
+    var shieldsEnabled by remember(domain) {
+        mutableStateOf(
+            if (domain.isBlank()) true
+            else runCatching { FlintCore.nativeGetSiteShield(domain) }.getOrDefault(true),
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -104,61 +116,120 @@ fun SiteShieldSheet(
 
             HorizontalDivider()
 
-            // Flint Shields switch
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            // Brave-style Shields card
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (shieldsEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Shield,
-                    contentDescription = null,
-                    tint = if (shieldsEnabled) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Flint Shields", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        text = if (shieldsEnabled) "Up for this site" else "Down for this site",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = shieldsEnabled,
-                    onCheckedChange = { enabled ->
-                        shieldsEnabled = enabled
-                        if (domain.isNotBlank()) {
-                            runCatching { FlintCore.nativeSetSiteShield(domain, enabled) }
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Shield,
+                            contentDescription = null,
+                            tint = if (shieldsEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(26.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (shieldsEnabled) "Shields are UP" else "Shields are DOWN",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = if (shieldsEnabled) {
+                                    "Blocking trackers & ads on this site"
+                                } else {
+                                    "Site may track you across the web"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                    },
-                )
+                        Switch(
+                            checked = shieldsEnabled,
+                            onCheckedChange = { enabled ->
+                                shieldsEnabled = enabled
+                                if (domain.isNotBlank()) {
+                                    runCatching { FlintCore.nativeSetSiteShield(domain, enabled) }
+                                }
+                                onShieldsToggled()
+                            },
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Trackers & ads blocked",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = blockedCount.toString(),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
             }
 
-            // Trackers & ads blocked count badge
+            // Active protections summary
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "Trackers & ads blocked",
+                    text = "HTTPS upgrades",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Badge(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ) {
-                    Text(
-                        text = blockedCount.toString(),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+                Text(
+                    text = if (httpsOnly) "Enabled" else "Off",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (httpsOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "3rd-party cookies",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = if (blockThirdPartyCookies) "Blocked" else "Allowed",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (blockThirdPartyCookies) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             HorizontalDivider()

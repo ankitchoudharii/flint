@@ -1,7 +1,12 @@
 package dev.flint.browser.ui
 
 import android.content.Intent
+import android.net.Uri
+import android.view.ViewGroup
+import android.webkit.ValueCallback
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,6 +21,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +30,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -48,20 +56,31 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,15 +88,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.data.ToolbarPosition
+import dev.flint.browser.web.DownloadCoordinator
 import dev.flint.browser.ui.components.BookmarksBar
 import dev.flint.browser.ui.components.FindBar
 import dev.flint.browser.ui.components.NewTabPage
@@ -94,21 +117,55 @@ import dev.flint.browser.ui.settings.SettingsScreen
 import dev.flint.browser.ui.theme.rememberIsTablet
 import dev.flint.browser.web.ReaderArticle
 import dev.flint.browser.web.ReaderMode
+import dev.flint.browser.web.UrlUtils
 import kotlinx.coroutines.launch
 
 /**
  * Brave/Chrome-inspired adaptive browser UI for phones (top or bottom toolbar)
  * and tablets (tab strip + unified top toolbar).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserScreen(viewModel: BrowserViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val bookmarksVersion by viewModel.bookmarksVersion.collectAsStateWithLifecycle()
+    val sslChallenge by viewModel.sslChallenge.collectAsStateWithLifecycle()
+    val contextMenuTarget by viewModel.contextMenuTarget.collectAsStateWithLifecycle()
+    val fullscreenSession by viewModel.fullscreenSession.collectAsStateWithLifecycle()
     val settings by SettingsRepository.settings.collectAsStateWithLifecycle()
     val isTablet = rememberIsTablet()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Apply live-changeable settings (zoom, dark content, cookies, sleep timeout) to all open tabs.
+    LaunchedEffect(settings) {
+        viewModel.applySettings(settings)
+    }
+
+    // Wire <input type="file"> chooser for WebView.
+    var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val fileChooserLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        pendingFileCallback?.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+        pendingFileCallback = null
+    }
+    DisposableEffect(viewModel, fileChooserLauncher) {
+        viewModel.fileChooserLauncher = { callback, params ->
+            pendingFileCallback?.onReceiveValue(null)
+            pendingFileCallback = callback
+            val types = params.acceptTypes?.filter { it.isNotBlank() }?.toTypedArray()
+            runCatching {
+                fileChooserLauncher.launch(if (types.isNullOrEmpty()) arrayOf("*/*") else types)
+                true
+            }.getOrElse {
+                pendingFileCallback = null
+                false
+            }
+        }
+        onDispose { viewModel.fileChooserLauncher = null }
+    }
 
     var showSettings by remember { mutableStateOf(false) }
     var showFind by remember { mutableStateOf(false) }
@@ -124,9 +181,14 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
     val useBottomToolbar = !isTablet && settings.toolbarPosition == ToolbarPosition.BOTTOM
 
     BackHandler(
-        enabled = showShieldSheet || showSettings || showReader || showBookmarks || showHistory || showDownloads || showFind || state.showTabs || state.canGoBack,
+        enabled = fullscreenSession != null || sslChallenge != null || contextMenuTarget != null ||
+            showShieldSheet || showSettings || showReader || showBookmarks || showHistory ||
+            showDownloads || showFind || state.showTabs || state.canGoBack,
     ) {
         when {
+            fullscreenSession != null -> viewModel.exitFullscreen()
+            sslChallenge != null -> viewModel.resolveSslChallenge(proceed = false)
+            contextMenuTarget != null -> viewModel.dismissContextMenu()
             showShieldSheet -> showShieldSheet = false
             showSettings -> showSettings = false
             showReader -> showReader = false
@@ -263,15 +325,21 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 activeUrl = state.activeUrl,
                                 activeTabId = state.activeTabId,
                                 isBlank = state.activeIsBlank,
-                                blockedCount = state.blockedCount,
+                                isPrivate = state.activeIsPrivate,
                                 searchSuggestionsEnabled = settings.searchSuggestions,
+                                searchTemplate = UrlUtils.searchTemplateFor(settings.searchEngineId),
                                 isBookmarked = state.isCurrentBookmarked,
                                 onNavigate = { viewModel.navigate(it) },
-                                onShieldClick = { if (!state.activeIsBlank) showShieldSheet = true },
+                                onSiteInfoClick = { if (!state.activeIsBlank) showShieldSheet = true },
                                 onToggleBookmark = toggleBookmark,
                                 modifier = Modifier.weight(1f),
                             )
-                            Spacer(Modifier.size(4.dp))
+                            BraveShieldsButton(
+                                blockedCount = state.blockedCount,
+                                enabled = !state.activeIsBlank,
+                                onClick = { if (!state.activeIsBlank) showShieldSheet = true },
+                            )
+                            Spacer(Modifier.size(2.dp))
                             IconButton(
                                 onClick = shareCurrentPage,
                                 enabled = !state.activeIsBlank,
@@ -298,6 +366,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 onBookmarkPage = toggleBookmark,
                                 onShare = shareCurrentPage,
                                 onNewTab = { viewModel.newTab() },
+                                onNewPrivateTab = { viewModel.newPrivateTab() },
                                 onFindInPage = { showFind = true },
                                 onReaderMode = openReaderMode,
                                 onToggleDesktopMode = toggleDesktop,
@@ -333,15 +402,21 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             activeUrl = state.activeUrl,
                             activeTabId = state.activeTabId,
                             isBlank = state.activeIsBlank,
-                            blockedCount = state.blockedCount,
+                            isPrivate = state.activeIsPrivate,
                             searchSuggestionsEnabled = settings.searchSuggestions,
+                            searchTemplate = UrlUtils.searchTemplateFor(settings.searchEngineId),
                             isBookmarked = state.isCurrentBookmarked,
                             onNavigate = { viewModel.navigate(it) },
-                            onShieldClick = { if (!state.activeIsBlank) showShieldSheet = true },
+                            onSiteInfoClick = { if (!state.activeIsBlank) showShieldSheet = true },
                             onToggleBookmark = toggleBookmark,
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 4.dp),
+                        )
+                        BraveShieldsButton(
+                            blockedCount = state.blockedCount,
+                            enabled = !state.activeIsBlank,
+                            onClick = { if (!state.activeIsBlank) showShieldSheet = true },
                         )
                         IconButton(
                             onClick = { viewModel.toggleTabs() },
@@ -362,6 +437,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             onBookmarkPage = toggleBookmark,
                             onShare = shareCurrentPage,
                             onNewTab = { viewModel.newTab() },
+                            onNewPrivateTab = { viewModel.newPrivateTab() },
                             onFindInPage = { showFind = true },
                             onReaderMode = openReaderMode,
                             onToggleDesktopMode = toggleDesktop,
@@ -414,7 +490,11 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                 ) {
                     LinearProgressIndicator(
                         progress = { animatedProgress },
-                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.Transparent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp),
                     )
                 }
             }
@@ -433,6 +513,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                     NewTabPage(
                         onNavigate = { viewModel.navigate(it) },
                         blockedCount = state.blockedCount,
+                        isPrivate = state.activeIsPrivate,
                         onOpenBookmarks = { showBookmarks = true },
                         onOpenHistory = { showHistory = true },
                         onOpenDownloads = { showDownloads = true },
@@ -440,11 +521,26 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                         refreshTrigger = bookmarksVersion,
                     )
                 } else {
-                    WebViewContainer(
-                        tabManager = viewModel.tabManager,
-                        activeTabId = state.activeTabId,
+                    PullToRefreshBox(
+                        isRefreshing = state.isLoading && state.progress < 30,
+                        onRefresh = { viewModel.reload() },
                         modifier = Modifier.fillMaxSize(),
-                    )
+                    ) {
+                        WebViewContainer(
+                            tabManager = viewModel.tabManager,
+                            activeTabId = state.activeTabId,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        val err = state.activeError
+                        if (err != null) {
+                            PageErrorOverlay(
+                                url = state.activeUrl,
+                                description = err,
+                                onRetry = { viewModel.reload() },
+                                onGoHome = { viewModel.goHome() },
+                            )
+                        }
+                    }
                 }
 
                 androidx.compose.animation.AnimatedVisibility(
@@ -457,8 +553,8 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                         activeTabId = state.activeTabId,
                         onSelect = { viewModel.selectTab(it); viewModel.hideTabs() },
                         onClose = { viewModel.closeTab(it) },
-                        onNewTab = { viewModel.newTab(); viewModel.hideTabs() },
-                        onCloseAll = { viewModel.closeAllTabs(); viewModel.hideTabs() },
+                        onNewTab = { isPriv -> viewModel.newTab(isPrivate = isPriv); viewModel.hideTabs() },
+                        onCloseAll = { privOnly -> viewModel.closeAllTabs(privOnly); viewModel.hideTabs() },
                         modifier = Modifier
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background),
@@ -476,7 +572,11 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                     ) {
                         LinearProgressIndicator(
                             progress = { animatedProgress },
-                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.5.dp),
                         )
                     }
 
@@ -523,16 +623,22 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                     activeUrl = state.activeUrl,
                                     activeTabId = state.activeTabId,
                                     isBlank = state.activeIsBlank,
-                                    blockedCount = state.blockedCount,
+                                    isPrivate = state.activeIsPrivate,
                                     searchSuggestionsEnabled = settings.searchSuggestions,
+                                    searchTemplate = UrlUtils.searchTemplateFor(settings.searchEngineId),
                                     isBookmarked = state.isCurrentBookmarked,
                                     onNavigate = { viewModel.navigate(it) },
-                                    onShieldClick = { if (!state.activeIsBlank) showShieldSheet = true },
+                                    onSiteInfoClick = { if (!state.activeIsBlank) showShieldSheet = true },
                                     onToggleBookmark = toggleBookmark,
                                     popupAbove = true,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(end = 4.dp),
+                                        .padding(end = 2.dp),
+                                )
+                                BraveShieldsButton(
+                                    blockedCount = state.blockedCount,
+                                    enabled = !state.activeIsBlank,
+                                    onClick = { if (!state.activeIsBlank) showShieldSheet = true },
                                 )
                                 IconButton(
                                     onClick = { viewModel.toggleTabs() },
@@ -553,6 +659,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                     onBookmarkPage = toggleBookmark,
                                     onShare = shareCurrentPage,
                                     onNewTab = { viewModel.newTab() },
+                                    onNewPrivateTab = { viewModel.newPrivateTab() },
                                     onFindInPage = { showFind = true },
                                     onReaderMode = openReaderMode,
                                     onToggleDesktopMode = toggleDesktop,
@@ -612,7 +719,10 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                 url = state.activeUrl,
                 blockedCount = state.blockedCount,
                 desktopMode = state.activeDesktopMode,
+                httpsOnly = settings.httpsOnly,
+                blockThirdPartyCookies = settings.blockThirdPartyCookies,
                 onToggleDesktopMode = toggleDesktop,
+                onShieldsToggled = { viewModel.reload() },
                 onCopyLink = {
                     copyCurrentLink()
                     showShieldSheet = false
@@ -622,6 +732,103 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                     shareCurrentPage()
                 },
                 onDismiss = { showShieldSheet = false },
+            )
+        }
+
+        // ---- SSL Certificate Warning ---------------------------------------
+        sslChallenge?.let { challenge ->
+            AlertDialog(
+                onDismissRequest = { viewModel.resolveSslChallenge(proceed = false) },
+                icon = { Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                title = { Text("Your connection is not private") },
+                text = {
+                    Text("Attackers might be trying to steal your information from ${challenge.host}. Proceed only if you trust this site.")
+                },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.resolveSslChallenge(proceed = true) }) {
+                        Text("Proceed anyway", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    Button(onClick = { viewModel.resolveSslChallenge(proceed = false) }) {
+                        Text("Back to safety")
+                    }
+                },
+            )
+        }
+
+        // ---- Long-press Link / Image Context Menu --------------------------
+        contextMenuTarget?.let { target ->
+            val primaryUrl = target.linkUrl ?: target.imageUrl.orEmpty()
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissContextMenu() },
+                title = {
+                    Text(
+                        text = UrlUtils.displayHost(primaryUrl).ifBlank { "Link options" },
+                        maxLines = 1,
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (target.linkUrl != null) {
+                            TextButton(
+                                onClick = {
+                                    viewModel.newTab(url = target.linkUrl, isPrivate = state.activeIsPrivate)
+                                    viewModel.dismissContextMenu()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Open in new tab", modifier = Modifier.fillMaxWidth()) }
+                            TextButton(
+                                onClick = {
+                                    viewModel.newPrivateTab(url = target.linkUrl)
+                                    viewModel.dismissContextMenu()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Open in private tab", modifier = Modifier.fillMaxWidth()) }
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(target.linkUrl))
+                                    notify("Link copied")
+                                    viewModel.dismissContextMenu()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Copy link address", modifier = Modifier.fillMaxWidth()) }
+                        }
+                        val downloadable = target.imageUrl ?: target.linkUrl
+                        if (downloadable != null) {
+                            TextButton(
+                                onClick = {
+                                    val name = DownloadCoordinator.fileNameFromUrl(downloadable)
+                                    DownloadCoordinator.start(downloadable, name)
+                                    notify("Download started")
+                                    viewModel.dismissContextMenu()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    if (target.imageUrl != null) "Save image" else "Download link",
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.dismissContextMenu() }) { Text("Close") }
+                },
+            )
+        }
+
+        // ---- Fullscreen Video Overlay --------------------------------------
+        fullscreenSession?.let { fs ->
+            AndroidView(
+                factory = {
+                    (fs.view.parent as? ViewGroup)?.removeView(fs.view)
+                    fs.view
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
             )
         }
 
@@ -670,6 +877,7 @@ private fun BrowserOverflowMenu(
     onBookmarkPage: () -> Unit,
     onShare: () -> Unit,
     onNewTab: () -> Unit,
+    onNewPrivateTab: () -> Unit,
     onFindInPage: () -> Unit,
     onReaderMode: () -> Unit,
     onToggleDesktopMode: () -> Unit,
@@ -742,6 +950,11 @@ private fun BrowserOverflowMenu(
                 onClick = { onExpandChange(false); onNewTab() },
             )
             DropdownMenuItem(
+                text = { Text("New private tab") },
+                leadingIcon = { Icon(Icons.Filled.VisibilityOff, contentDescription = null) },
+                onClick = { onExpandChange(false); onNewPrivateTab() },
+            )
+            DropdownMenuItem(
                 text = { Text("Bookmarks") },
                 leadingIcon = { Icon(Icons.Filled.Bookmarks, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenBookmarks() },
@@ -784,6 +997,92 @@ private fun BrowserOverflowMenu(
                 leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenSettings() },
             )
+        }
+    }
+}
+
+/** Brave-style error page overlay when main-frame navigation fails. */
+@Composable
+private fun PageErrorOverlay(
+    url: String,
+    description: String,
+    onRetry: () -> Unit,
+    onGoHome: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Warning,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(44.dp),
+        )
+        Spacer(Modifier.size(16.dp))
+        Text(
+            text = "This site can’t be reached",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.size(8.dp))
+        Text(
+            text = "${UrlUtils.displayHost(url).ifBlank { url }} — $description",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.size(24.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = onGoHome) { Text("Home") }
+            Button(onClick = onRetry) { Text("Retry") }
+        }
+    }
+}
+
+/** Brave-style Shields button with signature orange shield and blocked-count badge. */
+@Composable
+private fun BraveShieldsButton(
+    blockedCount: Int,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Shield,
+            contentDescription = if (blockedCount > 0) "Shields ($blockedCount blocked)" else "Flint Shields",
+            tint = if (enabled) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier.size(21.dp),
+        )
+        if (enabled && blockedCount > 0) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-2).dp, y = 4.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(50))
+                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(50))
+                    .padding(horizontal = 3.5.dp, vertical = 0.5.dp),
+            ) {
+                Text(
+                    text = if (blockedCount > 99) "99+" else blockedCount.toString(),
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    lineHeight = 9.sp,
+                )
+            }
         }
     }
 }

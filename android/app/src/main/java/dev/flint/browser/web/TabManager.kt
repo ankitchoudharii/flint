@@ -2,25 +2,41 @@ package dev.flint.browser.web
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.View
+import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import dev.flint.browser.data.FlintSettings
+import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.jni.FlintCore
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Shell-level UI events forwarded from the active tab's WebView. */
+interface TabUiEvents {
+    fun onSslError(host: String, handler: SslErrorHandler)
+    fun onEnterFullscreen(view: View, callback: WebChromeClient.CustomViewCallback)
+    fun onExitFullscreen()
+    fun onShowFileChooser(
+        callback: ValueCallback<Array<Uri>>,
+        params: WebChromeClient.FileChooserParams,
+    ): Boolean
+    fun onContextMenu(linkUrl: String?, imageUrl: String?)
+}
+
 /**
  * Owns every open tab and its [FlintWebView] lifecycle: creation, selection,
- * navigation, sleep/wake (memory saver), and session persistence.
- *
- * The Compose shell reads [tabs] / [activeTabId] / [activeWebView] and calls the
- * action methods; [onChanged] fires whenever observable state moves so the UI can
- * recompose. Each WebView gets a per-tab [FlintWebViewListener] so callbacks know
- * which tab they belong to.
+ * navigation, sleep/wake (memory saver), private tabs, and session persistence.
  */
 class TabManager(
     private val context: Context,
     var onChanged: (() -> Unit)? = null,
+    var uiEvents: TabUiEvents? = null,
 ) {
 
     data class Tab(
@@ -28,6 +44,7 @@ class TabManager(
         var url: String = "",
         var title: String = "",
         var pinned: Boolean = false,
+        var isPrivate: Boolean = false,
         var lastUsedMs: Long = System.currentTimeMillis(),
         var scrollY: Int = 0,
         var isLoading: Boolean = false,
@@ -36,8 +53,11 @@ class TabManager(
         var canGoForward: Boolean = false,
         var favicon: Bitmap? = null,
         var desktopMode: Boolean = false,
+        var errorMessage: String? = null,
         /** True when the WebView has been destroyed to free RAM. */
         var isAsleep: Boolean = false,
+        /** Saved WebView back/forward state preserved across sleep/wake. */
+        var savedState: Bundle? = null,
         /** Live WebView; null while blank or asleep. Not part of tab identity. */
         var webView: FlintWebView? = null,
     ) {
@@ -70,8 +90,8 @@ class TabManager(
 
     // ------------------------------------------------------------- tab lifecycle
 
-    fun newTab(url: String? = null, activate: Boolean = true): Tab {
-        val tab = Tab(id = nextId++)
+    fun newTab(url: String? = null, activate: Boolean = true, isPrivate: Boolean = false): Tab {
+        val tab = Tab(id = nextId++, isPrivate = isPrivate)
         _tabs.add(tab)
         if (activate) selectTab(tab.id)
         if (!url.isNullOrBlank()) navigate(url, tab.id)
@@ -83,16 +103,29 @@ class TabManager(
         val idx = _tabs.indexOfFirst { it.id == id }
         if (idx < 0) return
         val tab = _tabs.removeAt(idx)
+        val wasPrivate = tab.isPrivate
         tab.webView?.destroy()
         tab.webView = null
+        tab.savedState = null
+
+        if (wasPrivate && _tabs.none { it.isPrivate }) {
+            // Best-effort cleanup when the last private tab is closed.
+            android.webkit.WebStorage.getInstance().deleteAllData()
+        }
 
         if (activeTabId == id) {
             val next = _tabs.getOrNull(idx.coerceAtMost(_tabs.lastIndex))
             activeTabId = next?.id ?: -1L
             next?.let { wake(it) }
         }
-        // If nothing is left, keep one blank tab so the UI always has a surface.
-        if (_tabs.isEmpty()) newTab(activate = true)
+        // If nothing is left, keep one blank normal tab so the UI always has a surface.
+        if (_tabs.isEmpty()) newTab(activate = true, isPrivate = false)
+        emit()
+    }
+
+    fun togglePin(id: Long) {
+        val tab = _tabs.firstOrNull { it.id == id } ?: return
+        tab.pinned = !tab.pinned
         emit()
     }
 
@@ -106,29 +139,47 @@ class TabManager(
         emit()
     }
 
-    /** (Re)create the WebView for a tab if it doesn't have one, and resume it. */
-    private fun wake(tab: Tab) {
-        if (tab.webView != null) return
-        if (tab.isBlank) return // blank tabs show the Compose new-tab page, no WebView
+    /** Ensure a live [FlintWebView] exists for [tab] without triggering a load. */
+    private fun ensureWebView(tab: Tab): FlintWebView {
+        tab.webView?.let { return it }
         val wv = FlintWebView(context, listenerFor(tab))
         tab.webView = wv
         tab.isAsleep = false
         if (tab.desktopMode) {
             wv.setDesktopMode(true, reload = false)
         }
-        wv.navigate(tab.url)
+        return wv
     }
 
-    /** Destroy a tab's WebView to free its renderer, stashing scroll position. */
+    /** (Re)create the WebView for a tab if it doesn't have one, and resume it. */
+    private fun wake(tab: Tab) {
+        if (tab.webView != null) return
+        if (tab.isBlank) return // blank tabs show the Compose new-tab page, no WebView
+        val wv = ensureWebView(tab)
+        val saved = tab.savedState
+        if (saved != null) {
+            tab.savedState = null
+            wv.restoreState(saved)
+        } else {
+            wv.navigate(tab.url, SettingsRepository.searchTemplate())
+        }
+    }
+
+    /** Destroy a tab's WebView to free its renderer, stashing scroll + navigation state. */
     private fun sleep(tab: Tab) {
         val wv = tab.webView ?: return
         tab.scrollY = wv.scrollY
+        val bundle = Bundle()
+        if (wv.saveState(bundle) != null) {
+            tab.savedState = bundle
+        }
         wv.destroy()
         tab.webView = null
         tab.isAsleep = true
     }
 
     private fun sleepColdTabs() {
+        memorySaver.sleepAfterMs = SettingsRepository.settings.value.memorySleepAfterMs
         val now = System.currentTimeMillis()
         for (tab in _tabs) {
             if (tab.id == activeTabId || tab.pinned || tab.isBlank) continue
@@ -147,20 +198,46 @@ class TabManager(
         emit()
     }
 
+    fun applySettingsToAll(settings: FlintSettings) {
+        memorySaver.sleepAfterMs = settings.memorySleepAfterMs
+        for (tab in _tabs) {
+            tab.webView?.applySettings(settings)
+        }
+    }
+
     // ------------------------------------------------------------- navigation
 
-    fun navigate(url: String, tabId: Long = activeTabId) {
+    fun navigate(rawInput: String, tabId: Long = activeTabId) {
         val tab = _tabs.firstOrNull { it.id == tabId } ?: return
-        if (tab.webView == null) wake(tab)
-        tab.url = url
+        val searchTemplate = SettingsRepository.searchTemplate()
+        val resolved = UrlUtils.resolve(rawInput, searchTemplate)
+        if (resolved.isBlank()) return
+        tab.url = resolved
         tab.title = "" // reset until the new page reports its title
-        tab.webView?.navigate(url)
+        tab.favicon = null
+        tab.errorMessage = null
+        tab.savedState = null
+        tab.isLoading = true
+        tab.progress = 10
+        val wv = ensureWebView(tab)
+        wv.navigate(resolved, searchTemplate)
         emit()
     }
 
     fun goBack() { activeTab?.webView?.goBack() }
     fun goForward() { activeTab?.webView?.goForward() }
-    fun reload() { activeTab?.webView?.reload() }
+
+    fun reload() {
+        val tab = activeTab ?: return
+        tab.errorMessage = null
+        if (tab.webView == null && !tab.isBlank) {
+            wake(tab)
+        } else {
+            tab.webView?.reload()
+        }
+        emit()
+    }
+
     fun stopLoading() { activeTab?.webView?.stopLoading() }
 
     fun toggleDesktopMode() {
@@ -174,8 +251,11 @@ class TabManager(
         val tab = activeTab ?: return
         tab.webView?.destroy()
         tab.webView = null
+        tab.savedState = null
         tab.url = ""
         tab.title = ""
+        tab.favicon = null
+        tab.errorMessage = null
         tab.isLoading = false
         tab.progress = 0
         tab.canGoBack = false
@@ -184,14 +264,25 @@ class TabManager(
         emit()
     }
 
-    fun closeAllTabs() {
-        for (tab in _tabs) {
+    fun closeAllTabs(privateOnly: Boolean = false) {
+        val toClose = if (privateOnly) _tabs.filter { it.isPrivate } else _tabs.toList()
+        for (tab in toClose) {
             tab.webView?.destroy()
             tab.webView = null
+            tab.savedState = null
+            _tabs.remove(tab)
         }
-        _tabs.clear()
-        activeTabId = -1L
-        newTab(activate = true)
+        if (_tabs.none { it.isPrivate }) {
+            android.webkit.WebStorage.getInstance().deleteAllData()
+        }
+        if (_tabs.isEmpty()) {
+            activeTabId = -1L
+            newTab(activate = true, isPrivate = false)
+        } else if (_tabs.none { it.id == activeTabId }) {
+            val next = _tabs.last()
+            activeTabId = next.id
+            wake(next)
+        }
         emit()
     }
 
@@ -208,6 +299,7 @@ class TabManager(
 
         override fun onPageStarted(url: String?) {
             tab.isLoading = true
+            tab.errorMessage = null
             url?.let { tab.url = it }
             emit()
         }
@@ -217,7 +309,9 @@ class TabManager(
             tab.progress = 100
             url?.let {
                 tab.url = it
-                FlintCore.nativeAddHistory(it, tab.title)
+                if (!tab.isPrivate) {
+                    runCatching { FlintCore.nativeAddHistory(it, tab.title) }
+                }
             }
             tab.canGoBack = tab.webView?.canGoBack() ?: false
             tab.canGoForward = tab.webView?.canGoForward() ?: false
@@ -241,11 +335,51 @@ class TabManager(
         override fun onPageError(description: String) {
             Log.w(TAG, "page error in tab ${tab.id}: $description")
             tab.isLoading = false
+            tab.errorMessage = description
             emit()
         }
 
         override fun onFavicon(bitmap: Bitmap?) {
-            if (bitmap != null) tab.favicon = bitmap
+            if (bitmap != null) {
+                tab.favicon = bitmap
+                emit()
+            }
+        }
+
+        override fun onSslError(host: String, handler: SslErrorHandler) {
+            uiEvents?.onSslError(host, handler) ?: handler.cancel()
+        }
+
+        override fun onRenderProcessGone() {
+            Log.w(TAG, "renderer process gone in tab ${tab.id}, recovering")
+            tab.webView?.destroy()
+            tab.webView = null
+            tab.isLoading = false
+            if (tab.id == activeTabId && !tab.isBlank) {
+                wake(tab)
+            }
+            emit()
+        }
+
+        override fun onEnterFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {
+            uiEvents?.onEnterFullscreen(view, callback)
+        }
+
+        override fun onExitFullscreen() {
+            uiEvents?.onExitFullscreen()
+        }
+
+        override fun onShowFileChooser(
+            callback: ValueCallback<Array<Uri>>,
+            params: WebChromeClient.FileChooserParams,
+        ): Boolean = uiEvents?.onShowFileChooser(callback, params) ?: false
+
+        override fun onOpenNewTab(url: String) {
+            newTab(url = url, activate = true, isPrivate = tab.isPrivate)
+        }
+
+        override fun onContextMenu(linkUrl: String?, imageUrl: String?) {
+            uiEvents?.onContextMenu(linkUrl, imageUrl)
         }
     }
 
@@ -254,6 +388,7 @@ class TabManager(
     fun saveSession() {
         val arr = JSONArray()
         for (tab in _tabs) {
+            if (tab.isPrivate) continue
             arr.put(
                 JSONObject().apply {
                     put("url", tab.url)
@@ -296,6 +431,7 @@ class TabManager(
         for (tab in _tabs) {
             tab.webView?.destroy()
             tab.webView = null
+            tab.savedState = null
         }
         _tabs.clear()
     }

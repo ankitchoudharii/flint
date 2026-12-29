@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +68,7 @@ fun HistoryScreen(
     var query by remember { mutableStateOf("") }
     var entries by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
     var reloadToken by remember { mutableStateOf(0) }
+    var confirmClear by remember { mutableStateOf(false) }
 
     // Debounced re-query off the main thread.
     LaunchedEffect(query, reloadToken) {
@@ -96,13 +98,31 @@ fun HistoryScreen(
                 modifier = Modifier.weight(1f),
             )
             TextButton(
-                onClick = {
-                    runCatching { FlintCore.nativeClearHistory() }
-                    reloadToken++
-                },
+                onClick = { confirmClear = true },
+                enabled = entries.isNotEmpty(),
             ) {
                 Text("Clear")
             }
+        }
+
+        if (confirmClear) {
+            AlertDialog(
+                onDismissRequest = { confirmClear = false },
+                title = { Text("Clear browsing history?") },
+                text = { Text("All visited page history will be permanently removed.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            runCatching { FlintCore.nativeClearHistory() }
+                            reloadToken++
+                            confirmClear = false
+                        },
+                    ) { Text("Clear") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+                },
+            )
         }
 
         OutlinedTextField(

@@ -1,6 +1,7 @@
 package dev.flint.browser.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,9 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,11 +39,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,11 +68,20 @@ fun TabGrid(
     activeTabId: Long,
     onSelect: (Long) -> Unit,
     onClose: (Long) -> Unit,
-    onNewTab: () -> Unit,
-    onCloseAll: () -> Unit = {},
+    onNewTab: (Boolean) -> Unit,
+    onCloseAll: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isTablet = rememberIsTablet()
+    val activeIsPrivate = tabs.firstOrNull { it.id == activeTabId }?.isPrivate ?: false
+    var showPrivate by remember(activeIsPrivate) { mutableStateOf(activeIsPrivate) }
+    var confirmCloseAll by remember { mutableStateOf(false) }
+
+    val visibleTabs = remember(tabs, showPrivate) {
+        tabs.filter { it.isPrivate == showPrivate }
+    }
+    val normalCount = remember(tabs) { tabs.count { !it.isPrivate } }
+    val privateCount = remember(tabs) { tabs.count { it.isPrivate } }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -77,23 +95,48 @@ fun TabGrid(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "${tabs.size} tab${if (tabs.size == 1) "" else "s"}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                FilterChip(
+                    selected = !showPrivate,
+                    onClick = { showPrivate = false },
+                    label = { Text("Tabs ($normalCount)") },
+                )
+                FilterChip(
+                    selected = showPrivate,
+                    onClick = { showPrivate = true },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.VisibilityOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = { Text("Private ($privateCount)") },
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 TextButton(
-                    onClick = onCloseAll,
-                    enabled = tabs.isNotEmpty(),
+                    onClick = { confirmCloseAll = true },
+                    enabled = visibleTabs.isNotEmpty(),
                 ) {
                     Text("Close all")
                 }
-                FilledTonalButton(
-                    onClick = onNewTab,
+                Button(
+                    onClick = { onNewTab(showPrivate) },
+                    colors = if (showPrivate) {
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = MaterialTheme.colorScheme.onSecondary,
+                        )
+                    } else {
+                        ButtonDefaults.buttonColors()
+                    },
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Icon(
@@ -102,28 +145,81 @@ fun TabGrid(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("New tab")
+                    Text(if (showPrivate) "Private" else "New tab")
                 }
             }
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = if (isTablet) 200.dp else 160.dp),
-            contentPadding = PaddingValues(if (isTablet) 16.dp else 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (isTablet) 16.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isTablet) 16.dp else 12.dp),
-            modifier = Modifier
-                .widthIn(max = TabletGridMaxWidth)
-                .fillMaxSize(),
-        ) {
-            items(tabs, key = { it.id }) { tab ->
-                TabCard(
-                    tab = tab,
-                    isActive = tab.id == activeTabId,
-                    isTablet = isTablet,
-                    onSelect = { onSelect(tab.id) },
-                    onClose = { onClose(tab.id) },
-                )
+        if (confirmCloseAll) {
+            AlertDialog(
+                onDismissRequest = { confirmCloseAll = false },
+                title = { Text(if (showPrivate) "Close all private tabs?" else "Close all tabs?") },
+                text = {
+                    Text(
+                        if (showPrivate) "All private tabs and their temporary site data will be cleared."
+                        else "All open tabs will be closed and a new blank tab opened.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmCloseAll = false
+                            onCloseAll(showPrivate)
+                        },
+                    ) { Text("Close all") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmCloseAll = false }) { Text("Cancel") }
+                },
+            )
+        }
+
+        if (visibleTabs.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = TabletGridMaxWidth)
+                    .fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = if (showPrivate) Icons.Filled.VisibilityOff else Icons.Filled.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(36.dp),
+                    )
+                    Text(
+                        text = if (showPrivate) "No private tabs open" else "No tabs open",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(onClick = { onNewTab(showPrivate) }) {
+                        Text(if (showPrivate) "Open private tab" else "New tab")
+                    }
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = if (isTablet) 200.dp else 160.dp),
+                contentPadding = PaddingValues(if (isTablet) 16.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isTablet) 16.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isTablet) 16.dp else 12.dp),
+                modifier = Modifier
+                    .widthIn(max = TabletGridMaxWidth)
+                    .fillMaxSize(),
+            ) {
+                items(visibleTabs, key = { it.id }) { tab ->
+                    TabCard(
+                        tab = tab,
+                        isActive = tab.id == activeTabId,
+                        isTablet = isTablet,
+                        onSelect = { onSelect(tab.id) },
+                        onClose = { onClose(tab.id) },
+                    )
+                }
             }
         }
     }
@@ -176,18 +272,28 @@ private fun TabCard(
                     )
                     .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .background(avatarColor, CircleShape),
-                ) {
-                    Text(
-                        text = avatarLetter.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                if (tab.favicon != null) {
+                    Image(
+                        bitmap = tab.favicon.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(6.dp)),
                     )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .background(avatarColor, CircleShape),
+                    ) {
+                        Text(
+                            text = avatarLetter.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -251,7 +357,11 @@ private fun TabCard(
                     shape = RoundedCornerShape(percent = 50),
                 ) {
                     Text(
-                        text = if (tab.isLoading) "Loading…" else "Tab",
+                        text = when {
+                            tab.isLoading -> "Loading…"
+                            tab.isPrivate -> "Private"
+                            else -> "Tab"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (tab.isLoading) {
                             MaterialTheme.colorScheme.onPrimaryContainer

@@ -2,9 +2,18 @@ package dev.flint.browser.web
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.net.http.SslError
+import android.os.Message
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -12,6 +21,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import dev.flint.browser.data.FlintSettings
 import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.jni.FlintCore
 import org.json.JSONObject
@@ -26,17 +36,26 @@ interface FlintWebViewListener {
     fun onUrlChanged(url: String?)
     fun onPageError(description: String)
     fun onFavicon(bitmap: Bitmap?) {}
+    fun onSslError(host: String, handler: SslErrorHandler) { handler.cancel() }
+    fun onRenderProcessGone() {}
+    fun onEnterFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {}
+    fun onExitFullscreen() {}
+    fun onShowFileChooser(
+        callback: ValueCallback<Array<Uri>>,
+        params: WebChromeClient.FileChooserParams,
+    ): Boolean = false
+    fun onOpenNewTab(url: String) {}
+    fun onContextMenu(linkUrl: String?, imageUrl: String?) {}
 }
 
 /**
  * A configured [WebView] wired into the Rust engine:
  *
- *  - every subresource request runs through `nativeShouldBlock` (adblock),
+ *  - every subresource request runs through `nativeShouldBlockForPage` (adblock),
  *  - navigation is privacy-processed (HTTPS upgrade + tracking-param strip),
- *  - main-frame requests carry GPC / DNT / referrer headers.
- *
- * It owns no tab state itself — [TabManager] does — so a WebView can be detached,
- * put to sleep, or destroyed without losing the tab.
+ *  - main-frame requests carry GPC / DNT / referrer headers,
+ *  - supports favicons, fullscreen video, SSL interstitials, file uploads,
+ *    render-process crash recovery, and long-press context menus.
  */
 @SuppressLint("SetJavaScriptEnabled")
 class FlintWebView(
@@ -60,13 +79,35 @@ class FlintWebView(
                 view: WebView,
                 request: WebResourceRequest,
             ): Boolean {
-                val url = request.url.toString()
-                // Let special schemes (about:, data:, file:) and non-http through.
-                if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) {
+                // Never hijack subframes (iframes) or HTTP redirects — let WebView handle them natively.
+                if (!request.isForMainFrame || request.isRedirect) {
                     return false
                 }
-                navigate(url)
-                return true
+                val url = request.url.toString()
+                val scheme = UrlUtils.schemeOf(url)
+                if (UrlUtils.isSpecial(scheme)) {
+                    return false
+                }
+                if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) {
+                    // External app scheme (mailto:, tel:, intent:, etc.): hand off safely.
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    }
+                    return true
+                }
+                // Only intercept main-frame GET requests if privacy rewriting actually changes the URL.
+                if (!request.method.equals("GET", ignoreCase = true)) {
+                    return false
+                }
+                val rewritten = rewriteUrlForPrivacy(url)
+                if (rewritten != url) {
+                    navigate(rewritten)
+                    return true
+                }
+                return false
             }
 
             override fun shouldInterceptRequest(
@@ -78,13 +119,19 @@ class FlintWebView(
                     return null // data:, about:, blob: … — not our concern
                 }
                 val type = resourceTypeFor(request)
-                val blocked = runCatching { FlintCore.nativeShouldBlock(url, type) }.getOrDefault(false)
+                val pageDomain = siteShieldDomain.orEmpty()
+                val blocked = runCatching {
+                    FlintCore.nativeShouldBlockForPage(url, pageDomain, type)
+                }.getOrDefault(false)
                 return if (blocked) emptyResponse() else null
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                if (url != null && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
+                    siteShieldDomain = runCatching { Uri.parse(url).host }.getOrNull()
+                }
                 listener?.onPageStarted(url)
-                listener?.onFavicon(favicon)
+                if (favicon != null) listener?.onFavicon(favicon)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -114,6 +161,25 @@ class FlintWebView(
                     listener?.onPageError(error.description?.toString() ?: "Page failed to load")
                 }
             }
+
+            override fun onReceivedSslError(
+                view: WebView,
+                handler: SslErrorHandler,
+                error: SslError,
+            ) {
+                val host = runCatching { Uri.parse(error.url).host }.getOrNull()
+                    ?: siteShieldDomain
+                    ?: "this site"
+                listener?.onSslError(host, handler) ?: handler.cancel()
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView,
+                detail: RenderProcessGoneDetail,
+            ): Boolean {
+                listener?.onRenderProcessGone()
+                return true
+            }
         }
 
         webChromeClient = object : WebChromeClient() {
@@ -124,12 +190,81 @@ class FlintWebView(
             override fun onReceivedTitle(view: WebView, title: String?) {
                 listener?.onReceivedTitle(title)
             }
+
+            override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+                listener?.onFavicon(icon)
+            }
+
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view != null && callback != null) {
+                    listener?.onEnterFullscreen(view, callback)
+                }
+            }
+
+            override fun onHideCustomView() {
+                listener?.onExitFullscreen()
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?,
+            ): Boolean {
+                if (filePathCallback == null || fileChooserParams == null) return false
+                return listener?.onShowFileChooser(filePathCallback, fileChooserParams) ?: false
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                request ?: return
+                val protectedMedia = request.resources.filter {
+                    it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+                }.toTypedArray()
+                if (protectedMedia.isNotEmpty()) {
+                    request.grant(protectedMedia)
+                } else {
+                    request.deny()
+                }
+            }
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?,
+            ): Boolean {
+                val url = view?.hitTestResult?.extra
+                if (!url.isNullOrBlank()) {
+                    listener?.onOpenNewTab(url)
+                    return true
+                }
+                return false
+            }
+        }
+
+        setOnLongClickListener {
+            val hit = hitTestResult
+            when (hit.type) {
+                HitTestResult.SRC_ANCHOR_TYPE -> {
+                    listener?.onContextMenu(linkUrl = hit.extra, imageUrl = null)
+                    true
+                }
+                HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                    listener?.onContextMenu(linkUrl = hit.extra, imageUrl = hit.extra)
+                    true
+                }
+                HitTestResult.IMAGE_TYPE -> {
+                    listener?.onContextMenu(linkUrl = null, imageUrl = hit.extra)
+                    true
+                }
+                else -> false
+            }
         }
 
         // A site handing us a file we can't render: let the Rust engine download
         // it and the Downloads screen track it, instead of the WebView fumbling it.
-        setDownloadListener { url, _, _, _, _ ->
-            val id = DownloadCoordinator.start(url, DownloadCoordinator.fileNameFromUrl(url))
+        setDownloadListener { url, _, contentDisposition, mimetype, _ ->
+            val guessed = URLUtil.guessFileName(url, contentDisposition, mimetype)
+            val id = DownloadCoordinator.start(url, guessed)
             if (id < 0L) android.util.Log.w("FlintWebView", "download refused: $url")
         }
     }
@@ -140,25 +275,33 @@ class FlintWebView(
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
+            @Suppress("DEPRECATION")
+            databaseEnabled = true
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(false)
             mediaPlaybackRequiresUserGesture = false
             useWideViewPort = true
             loadWithOverviewMode = true
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
-            textZoom = appSettings.textZoomPercent
             cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             allowContentAccess = false
             allowFileAccess = false
-            // Keep the page readable in dark mode without forcing colors everywhere unless enabled.
-            isAlgorithmicDarkeningAllowed = appSettings.darkWebContent
         }
         isVerticalScrollBarEnabled = true
         overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
 
+        CookieManager.getInstance().setAcceptCookie(true)
+        applySettings(appSettings)
+    }
+
+    /** Apply live-changeable settings (zoom, dark content, 3rd-party cookies) to this WebView. */
+    fun applySettings(appSettings: FlintSettings) {
+        settings.textZoom = appSettings.textZoomPercent
+        settings.isAlgorithmicDarkeningAllowed = appSettings.darkWebContent
         CookieManager.getInstance().apply {
-            setAcceptCookie(true)
             setAcceptThirdPartyCookies(this@FlintWebView, !appSettings.blockThirdPartyCookies)
             flush()
         }
@@ -169,24 +312,38 @@ class FlintWebView(
      * attach main-frame headers, then load. This is the single entry point the
      * shell uses to send the user somewhere.
      */
-    fun navigate(rawInput: String, searchTemplate: String = UrlUtils.DEFAULT_SEARCH_TEMPLATE) {
-        var url = UrlUtils.resolve(rawInput, searchTemplate)
+    fun navigate(
+        rawInput: String,
+        searchTemplate: String = SettingsRepository.searchTemplate(),
+    ) {
+        val resolved = UrlUtils.resolve(rawInput, searchTemplate)
+        if (resolved.isBlank()) return
 
         // Tracking-parameter stripping (privacy engine decides what counts).
-        url = runCatching { FlintCore.nativeStripTrackingParams(url) }.getOrDefault(url)
+        var url = runCatching { FlintCore.nativeStripTrackingParams(resolved) }.getOrDefault(resolved)
 
         // HTTPS upgrade, remembering the original so we can fall back on failure.
         pendingFallbackUrl = null
-        if (runCatching { FlintCore.nativeShouldUpgradeToHttps(url) }.getOrDefault(false)) {
-            val upgraded = url.replaceFirst("http://", "https://")
+        val httpsOnly = SettingsRepository.settings.value.httpsOnly
+        if (httpsOnly && runCatching { FlintCore.nativeShouldUpgradeToHttps(url) }.getOrDefault(false)) {
+            val upgraded = url.replaceFirst(HTTP_SCHEME_RE, "https://")
             if (upgraded != url) {
                 pendingFallbackUrl = url
                 url = upgraded
             }
         }
 
-        siteShieldDomain = runCatching { android.net.Uri.parse(url).host }.getOrNull()
+        siteShieldDomain = runCatching { Uri.parse(url).host }.getOrNull()
         loadUrl(url, buildHeaders(url))
+    }
+
+    private fun rewriteUrlForPrivacy(url: String): String {
+        var out = runCatching { FlintCore.nativeStripTrackingParams(url) }.getOrDefault(url)
+        val httpsOnly = SettingsRepository.settings.value.httpsOnly
+        if (httpsOnly && runCatching { FlintCore.nativeShouldUpgradeToHttps(out) }.getOrDefault(false)) {
+            out = out.replaceFirst(HTTP_SCHEME_RE, "https://")
+        }
+        return out
     }
 
     /** Switch between desktop and mobile user-agent strings and optionally reload. */
@@ -199,7 +356,7 @@ class FlintWebView(
 
     /** Reload bypassing the HTTPS-upgrade path (used for the http fallback). */
     private fun pendingFallbackHttpsFor(originalHttp: String): String =
-        originalHttp.replaceFirst("http://", "https://")
+        originalHttp.replaceFirst(HTTP_SCHEME_RE, "https://")
 
     private fun buildHeaders(url: String): Map<String, String> {
         val headers = HashMap<String, String>()
@@ -243,6 +400,7 @@ class FlintWebView(
         )
 
     companion object {
+        private val HTTP_SCHEME_RE = Regex("^http://", RegexOption.IGNORE_CASE)
         const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }

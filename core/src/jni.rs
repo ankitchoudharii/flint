@@ -14,7 +14,7 @@ use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jdouble, jint, jlong, jstring};
 use jni::JNIEnv;
 
-use crate::adblock::ResourceType;
+use crate::adblock::{ResourceType, Tier};
 use crate::privacy::{PrivacyLevel, PrivacyPolicy};
 use crate::state::Engine;
 use crate::{memory, privacy, session};
@@ -103,6 +103,28 @@ pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeShouldBlock<'l
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeShouldBlockForPage<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    url: JString<'local>,
+    page_domain: JString<'local>,
+    resource_type: jint,
+) -> jboolean {
+    let Some(engine) = Engine::adblock() else {
+        return 0;
+    };
+    let url = s(&mut env, url);
+    let page = s(&mut env, page_domain);
+    let ty = ResourceType::from_jni(resource_type);
+    let page_opt = if page.is_empty() { None } else { Some(page.as_str()) };
+    if engine.should_block_for_page(&url, page_opt, ty) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeBlockedCount<'local>(
     _env: JNIEnv<'local>,
     _class: JClass<'local>,
@@ -129,6 +151,38 @@ pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeSetSiteShield<
 ) {
     if let Some(e) = Engine::adblock() {
         e.set_site_shield(&s(&mut env, domain), enabled != 0);
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeGetSiteShield<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    domain: JString<'local>,
+) -> jboolean {
+    let Some(e) = Engine::adblock() else {
+        return 1;
+    };
+    if e.is_site_shield_enabled(&s(&mut env, domain)) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeSetAdblockTier<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    tier: jint,
+) {
+    if let Some(e) = Engine::adblock() {
+        let t = match tier {
+            0 => Tier::Compact,
+            2 => Tier::Full,
+            _ => Tier::Balanced,
+        };
+        e.set_tier(t);
     }
 }
 
@@ -192,7 +246,24 @@ pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeSetPrivacyLeve
     _class: JClass<'local>,
     level: jint,
 ) {
-    Engine::set_privacy(PrivacyPolicy::with_level(PrivacyLevel::from_jni(level)));
+    let prev = Engine::privacy();
+    let mut next = PrivacyPolicy::with_level(PrivacyLevel::from_jni(level));
+    next.send_dnt = prev.send_dnt;
+    next.send_gpc = prev.send_gpc;
+    Engine::set_privacy(next);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeSetSendDoNotTrack<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    enabled: jboolean,
+) {
+    let mut p = Engine::privacy();
+    let on = enabled != 0;
+    p.send_dnt = on;
+    p.send_gpc = on;
+    Engine::set_privacy(p);
 }
 
 // ---------------------------------------------------------------- downloader

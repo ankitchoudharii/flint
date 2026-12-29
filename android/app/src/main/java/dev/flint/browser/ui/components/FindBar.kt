@@ -57,6 +57,7 @@ fun FindBar(
 ) {
     var query by remember { mutableStateOf("") }
     var matchCount by remember { mutableStateOf<Int?>(null) }
+    var activeOrdinal by remember { mutableStateOf(0) }
     val focusRequester = remember { FocusRequester() }
     val isTablet = rememberIsTablet()
 
@@ -83,6 +84,7 @@ fun FindBar(
                 isDoneCounting: Boolean,
             ) {
                 if (numberOfMatches > 0 || isDoneCounting) {
+                    activeOrdinal = activeMatchOrdinal
                     matchCount = numberOfMatches
                 }
             }
@@ -172,7 +174,7 @@ fun FindBar(
                 }
 
                 val countText = matchCount?.let { count ->
-                    if (count == 0) "No matches" else count.toString()
+                    if (count == 0) "No matches" else "${activeOrdinal + 1}/$count"
                 }
                 if (countText != null) {
                     Text(

@@ -26,7 +26,7 @@ enum class ToolbarPosition { TOP, BOTTOM }
 data class FlintSettings(
     // ---- Appearance ----
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     val darkWebContent: Boolean = false,
     val toolbarPosition: ToolbarPosition = ToolbarPosition.TOP,
     val showBookmarksBar: Boolean = true,
@@ -83,14 +83,16 @@ object SettingsRepository {
         }
     }
 
+    /** Resolved search URL template for the currently selected search engine. */
+    fun searchTemplate(): String =
+        dev.flint.browser.web.UrlUtils.searchTemplateFor(settings.value.searchEngineId)
+
     // ---- engine mirroring -------------------------------------------------
 
     private fun applyToEngine(s: FlintSettings) {
-        // Privacy level is the one engine knob with a JNI setter today. The rest
-        // (ad-block tier, sleep threshold, dark web content, zoom) are applied by
-        // their own consumers — TabManager, FlintWebView, the adblock engine — which
-        // observe [settings]; wiring each is tracked alongside the screens that use them.
         runCatching { FlintCore.nativeSetPrivacyLevel(s.privacyLevel) }
+        runCatching { FlintCore.nativeSetAdblockTier(s.adBlockTier) }
+        runCatching { FlintCore.nativeSetSendDoNotTrack(s.sendDoNotTrack) }
     }
 
     // ---- persistence ------------------------------------------------------

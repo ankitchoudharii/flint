@@ -1,6 +1,7 @@
 package dev.flint.browser.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,11 +25,12 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,11 +94,12 @@ fun Omnibox(
     activeUrl: String,
     activeTabId: Long,
     isBlank: Boolean,
-    blockedCount: Int,
+    isPrivate: Boolean = false,
     searchSuggestionsEnabled: Boolean,
+    searchTemplate: String = UrlUtils.DEFAULT_SEARCH_TEMPLATE,
     isBookmarked: Boolean = false,
     onNavigate: (String) -> Unit,
-    onShieldClick: () -> Unit = {},
+    onSiteInfoClick: () -> Unit = {},
     onToggleBookmark: () -> Unit = {},
     modifier: Modifier = Modifier,
     popupAbove: Boolean = false,
@@ -130,7 +133,7 @@ fun Omnibox(
         }
         delay(SUGGESTION_DEBOUNCE_MS)
         if (text.text.trim() == query) {
-            val loaded = withContext(Dispatchers.IO) { buildSuggestions(query) }
+            val loaded = withContext(Dispatchers.IO) { buildSuggestions(query, searchTemplate) }
             if (text.text.trim() == query && focused) {
                 suggestions = loaded
                 showSuggestions = loaded.isNotEmpty()
@@ -157,10 +160,21 @@ fun Omnibox(
             if (fieldHeightPx != coords.size.height) fieldHeightPx = coords.size.height
         },
     ) {
+        val isHttps = activeUrl.startsWith("https://", ignoreCase = true)
         Surface(
             shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-            tonalElevation = if (focused) 3.dp else 1.dp,
+            color = if (isPrivate) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            else MaterialTheme.colorScheme.surfaceContainerHighest,
+            border = BorderStroke(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = when {
+                    focused && isPrivate -> MaterialTheme.colorScheme.secondary
+                    focused -> MaterialTheme.colorScheme.primary
+                    isPrivate -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                },
+            ),
+            tonalElevation = if (focused) 2.dp else 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(42.dp),
@@ -176,15 +190,29 @@ fun Omnibox(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onShieldClick),
+                        .clickable(enabled = !isBlank && !focused, onClick = onSiteInfoClick),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (blockedCount > 0) Icons.Filled.Shield else Icons.Filled.Lock,
-                        contentDescription = if (blockedCount > 0) "$blockedCount blocked" else "Connection",
-                        tint = if (blockedCount > 0) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp),
+                        imageVector = when {
+                            isPrivate && (isBlank || focused) -> Icons.Filled.VisibilityOff
+                            isBlank || focused -> Icons.Filled.Search
+                            isHttps -> Icons.Filled.Lock
+                            else -> Icons.Filled.LockOpen
+                        },
+                        contentDescription = when {
+                            isPrivate -> "Private tab"
+                            isBlank || focused -> "Search"
+                            isHttps -> "Secure connection"
+                            else -> "Connection not secure"
+                        },
+                        tint = when {
+                            isPrivate -> MaterialTheme.colorScheme.secondary
+                            isBlank || focused -> MaterialTheme.colorScheme.onSurfaceVariant
+                            isHttps -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.error
+                        },
+                        modifier = Modifier.size(16.dp),
                     )
                 }
 
@@ -246,13 +274,6 @@ fun Omnibox(
                         )
                     }
                 } else if (!focused && !isBlank) {
-                    if (blockedCount > 0) {
-                        Text(
-                            text = blockedCount.toString(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
                     IconButton(
                         onClick = onToggleBookmark,
                         modifier = Modifier.size(28.dp),
@@ -379,7 +400,7 @@ private fun SuggestionRow(
     }
 }
 
-private fun buildSuggestions(query: String): List<Suggestion> {
+private fun buildSuggestions(query: String, searchTemplate: String): List<Suggestion> {
     val q = query.lowercase()
     val matches = mutableListOf<Suggestion>()
     val seen = mutableSetOf<String>()
@@ -414,7 +435,7 @@ private fun buildSuggestions(query: String): List<Suggestion> {
     val result = matches.take(MAX_SUGGESTIONS).toMutableList()
     if (!UrlUtils.isUrlLike(query)) {
         result += Suggestion(
-            url = UrlUtils.search(query),
+            url = UrlUtils.search(query, searchTemplate),
             title = "Search for \"$query\"",
             kind = SuggestionKind.SEARCH,
         )

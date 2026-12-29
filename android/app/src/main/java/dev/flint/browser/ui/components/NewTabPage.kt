@@ -1,5 +1,6 @@
 package dev.flint.browser.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +80,7 @@ private data class TopSite(val url: String)
 fun NewTabPage(
     onNavigate: (String) -> Unit,
     blockedCount: Int = 0,
+    isPrivate: Boolean = false,
     onOpenBookmarks: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
@@ -98,24 +102,79 @@ fun NewTabPage(
         if (q.isNotEmpty()) onNavigate(q)
     }
 
+    val bgBrush = Brush.verticalGradient(
+        colors = if (isPrivate) {
+            listOf(
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                MaterialTheme.colorScheme.background,
+            )
+        } else {
+            listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.05f),
+                MaterialTheme.colorScheme.background,
+            )
+        },
+    )
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .background(bgBrush)
             .padding(horizontal = if (isTablet) 32.dp else 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(if (isTablet) 48.dp else 24.dp))
+        Spacer(Modifier.height(if (isTablet) 40.dp else 20.dp))
 
-        Text(
-            text = "Flint",
-            style = MaterialTheme.typography.displaySmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(
+                        if (isPrivate) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                        RoundedCornerShape(10.dp),
+                    ),
+            ) {
+                Icon(
+                    imageVector = if (isPrivate) Icons.Filled.VisibilityOff else Icons.Filled.Shield,
+                    contentDescription = null,
+                    tint = if (isPrivate) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Text(
+                text = if (isPrivate) "Private Tab" else "Flint",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
 
         Spacer(Modifier.height(16.dp))
 
-        ShieldsStatsCard(blockedCount = blockedCount)
+        if (isPrivate) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 640.dp),
+            ) {
+                Text(
+                    text = "You've gone private. Flint won't save your browsing history, session tabs, or site storage after you close all private tabs.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(14.dp),
+                )
+            }
+        } else {
+            ShieldsStatsCard(blockedCount = blockedCount)
+        }
 
         Spacer(Modifier.height(16.dp))
 
@@ -218,71 +277,126 @@ fun NewTabPage(
     }
 }
 
-/** Brave-style Flint Shields summary card showing blocked count and active privacy badge. */
+/** Brave-style Privacy Stats card showing blocked count, estimated data saved, and time saved. */
 @Composable
 private fun ShieldsStatsCard(blockedCount: Int) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 640.dp),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Shield,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
                     )
-                }
-                Column {
                     Text(
-                        text = blockedCount.toString(),
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "Flint Privacy Stats",
+                        style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(percent = 50),
+                ) {
                     Text(
-                        text = "Ads & trackers blocked",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "Shields Up",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
             }
 
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(percent = 50),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = "Shields Up",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                StatMetricColumn(
+                    value = blockedCount.toString(),
+                    label = "Trackers & ads",
+                    highlight = true,
+                    modifier = Modifier.weight(1f),
+                )
+                StatMetricColumn(
+                    value = formatDataSaved(blockedCount),
+                    label = "Est. data saved",
+                    highlight = false,
+                    modifier = Modifier.weight(1f),
+                )
+                StatMetricColumn(
+                    value = formatTimeSaved(blockedCount),
+                    label = "Est. time saved",
+                    highlight = false,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun StatMetricColumn(
+    value: String,
+    label: String,
+    highlight: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun formatDataSaved(blockedCount: Int): String {
+    val kb = blockedCount * 48L
+    return when {
+        kb < 1024 -> "${kb} KB"
+        kb < 1024 * 1024 -> String.format("%.1f MB", kb / 1024f)
+        else -> String.format("%.2f GB", kb / (1024f * 1024f))
+    }
+}
+
+private fun formatTimeSaved(blockedCount: Int): String {
+    val secs = (blockedCount * 50L) / 1000L
+    return when {
+        secs < 60 -> "${secs}s"
+        secs < 3600 -> "${secs / 60}m"
+        else -> "${secs / 3600}h"
     }
 }
 

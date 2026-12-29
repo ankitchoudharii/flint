@@ -12,57 +12,80 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import dev.flint.browser.data.ThemeMode
 
-// Flint brand: a struck-spark amber on calm charcoal. Used when dynamic color is off.
-val SparkAmber = Color(0xFFFFA726)
-val SparkAmberDark = Color(0xFFFFB74D)
-val EmberDeep = Color(0xFFB45309)
-val Charcoal = Color(0xFF161A21)
-val CharcoalLight = Color(0xFF212630)
+// Brave Leo / Nala-inspired palette: signature coral-orange (#FB542B) & indigo (#4C54D2)
+// on deep charcoal-slate surfaces.
+val BraveOrange = Color(0xFFFB542B)
+val BraveOrangeLight = Color(0xFFFF7654)
+val BraveOrangeDeep = Color(0xFFE34019)
+val BravePurple = Color(0xFF4C54D2)
+val BravePurpleLight = Color(0xFF8C92EC)
+
+val Charcoal = Color(0xFF121417)
+val CharcoalSurface = Color(0xFF1A1D23)
+val CharcoalElevated = Color(0xFF252932)
+val CharcoalHighest = Color(0xFF2B303B)
 
 private val LightColors = lightColorScheme(
-    primary = EmberDeep,
+    primary = BraveOrangeDeep,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE0B2),
-    onPrimaryContainer = Color(0xFF2B1700),
-    secondary = Color(0xFF6D5B4B),
+    primaryContainer = Color(0xFFFFE5DE),
+    onPrimaryContainer = Color(0xFF410E00),
+    secondary = BravePurple,
     onSecondary = Color.White,
-    surface = Color(0xFFFFFBFE),
-    onSurface = Color(0xFF1C1B1F),
-    surfaceVariant = Color(0xFFEFE5DC),
-    onSurfaceVariant = Color(0xFF4E453D),
-    background = Color(0xFFFFFBFE),
-    onBackground = Color(0xFF1C1B1F),
-    error = Color(0xFFBA1A1A),
+    secondaryContainer = Color(0xFFE8E9FA),
+    onSecondaryContainer = Color(0xFF181D66),
+    surface = Color(0xFFF8F9FA),
+    onSurface = Color(0xFF181A1F),
+    surfaceVariant = Color(0xFFE8EAEE),
+    onSurfaceVariant = Color(0xFF5E6573),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF4F5F7),
+    surfaceContainer = Color(0xFFEEEFF2),
+    surfaceContainerHigh = Color(0xFFE8EAEE),
+    surfaceContainerHighest = Color(0xFFE2E4E9),
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF181A1F),
+    outline = Color(0xFF8C93A1),
+    outlineVariant = Color(0xFFD5D8DF),
+    error = Color(0xFFD93025),
     onError = Color.White,
 )
 
 private val DarkColors = darkColorScheme(
-    primary = SparkAmberDark,
-    onPrimary = Color(0xFF472A00),
-    primaryContainer = Color(0xFF653E00),
-    onPrimaryContainer = Color(0xFFFFE0B2),
-    secondary = Color(0xFFDBC3AE),
-    onSecondary = Color(0xFF3C2E21),
-    surface = Charcoal,
-    onSurface = Color(0xFFE6E1E5),
-    surfaceVariant = CharcoalLight,
-    onSurfaceVariant = Color(0xFFD0C4B8),
+    primary = BraveOrange,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF4A1D12),
+    onPrimaryContainer = Color(0xFFFFDAD1),
+    secondary = BravePurpleLight,
+    onSecondary = Color(0xFF14184E),
+    secondaryContainer = Color(0xFF282D5C),
+    onSecondaryContainer = Color(0xFFE0E2FF),
+    surface = CharcoalSurface,
+    onSurface = Color(0xFFF0F2F5),
+    surfaceVariant = CharcoalElevated,
+    onSurfaceVariant = Color(0xFFA2A9B4),
+    surfaceContainerLowest = Color(0xFF0D0F12),
+    surfaceContainerLow = Color(0xFF171A20),
+    surfaceContainer = Color(0xFF1F232B),
+    surfaceContainerHigh = CharcoalElevated,
+    surfaceContainerHighest = CharcoalHighest,
     background = Charcoal,
-    onBackground = Color(0xFFE6E1E5),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
+    onBackground = Color(0xFFF0F2F5),
+    outline = Color(0xFF6B7280),
+    outlineVariant = Color(0xFF343A46),
+    error = Color(0xFFFF6B6B),
+    onError = Color(0xFF4A0005),
 )
 
 /**
- * Flint's theme. Resolves [ThemeMode] (system/light/dark) to a dark-or-light scheme,
- * and — when [dynamicColor] is on and the device supports it (Android 12+) — pulls the
- * whole palette from the user's wallpaper via Material You, exactly like Brave/Chrome.
- * Falls back to the branded Flint scheme when dynamic color is off or unavailable.
+ * Flint's theme. Resolves [ThemeMode] (system/light/dark) to a Brave-inspired
+ * dark-or-light scheme, or — when [dynamicColor] is enabled on Android 12+ —
+ * pulls the palette from the user's wallpaper via Material You.
  */
 @Composable
 fun FlintTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
