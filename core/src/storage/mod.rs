@@ -456,20 +456,22 @@ impl Database {
         let now = Self::now();
         let mut removed =
             conn.execute("DELETE FROM favicons WHERE fetched_at < ?1", params![now - ttl_secs])? as i64;
-        while max_bytes >= 0 {
-            let total: i64 =
-                conn.query_row("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM favicons", [], |r| r.get(0))?;
-            if total <= max_bytes {
-                break;
+        if max_bytes >= 0 {
+            loop {
+                let total: i64 =
+                    conn.query_row("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM favicons", [], |r| r.get(0))?;
+                if total <= max_bytes {
+                    break;
+                }
+                let n = conn.execute(
+                    "DELETE FROM favicons WHERE host = (SELECT host FROM favicons ORDER BY fetched_at ASC LIMIT 1)",
+                    [],
+                )? as i64;
+                if n == 0 {
+                    break;
+                }
+                removed += n;
             }
-            let n = conn.execute(
-                "DELETE FROM favicons WHERE host = (SELECT host FROM favicons ORDER BY fetched_at ASC LIMIT 1)",
-                [],
-            )? as i64;
-            if n == 0 {
-                break;
-            }
-            removed += n;
         }
         Ok(removed)
     }
@@ -486,7 +488,9 @@ fn fts_query(query: &str) -> String {
         let mut current = String::new();
         for c in token.chars() {
             if c.is_alphanumeric() {
-                current.push(c);
+                for lc in c.to_lowercase() {
+                    current.push(lc);
+                }
             } else if !current.is_empty() {
                 fragments.push(std::mem::take(&mut current));
             }

@@ -342,9 +342,7 @@ async fn transfer(
     task.total.store(opened.total.unwrap_or(0), Ordering::Relaxed);
 
     let want_multipart = opened.supports_range
-        && opened
-            .total
-            .is_some_and(|t| t >= MIN_MULTIPART_BYTES && t >= multipart::MIN_SLICE_BYTES * 2);
+        && opened.total.is_some_and(|t| t >= MIN_MULTIPART_BYTES);
     if let (true, Some(size)) = (want_multipart, opened.total) {
         let workers = ((size / multipart::MIN_SLICE_BYTES).max(1) as usize).clamp(2, MAX_WORKERS);
         if workers > 1 {

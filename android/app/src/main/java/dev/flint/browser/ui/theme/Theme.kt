@@ -2,7 +2,6 @@ package dev.flint.browser.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -60,7 +59,6 @@ private val DarkColors = darkColorScheme(
  * whole palette from the user's wallpaper via Material You, exactly like Brave/Chrome.
  * Falls back to the branded Flint scheme when dynamic color is off or unavailable.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FlintTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,

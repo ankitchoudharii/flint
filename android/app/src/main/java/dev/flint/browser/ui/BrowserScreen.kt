@@ -38,17 +38,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.flint.browser.jni.FlintCore
+import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.ui.components.BookmarksBar
+import dev.flint.browser.ui.components.FindBar
 import dev.flint.browser.ui.components.NewTabPage
 import dev.flint.browser.ui.components.Omnibox
-import dev.flint.browser.ui.components.SettingsSheet
 import dev.flint.browser.ui.components.TabGrid
 import dev.flint.browser.ui.components.WebViewContainer
 import dev.flint.browser.ui.screens.BookmarksScreen
 import dev.flint.browser.ui.screens.DownloadsScreen
 import dev.flint.browser.ui.screens.HistoryScreen
 import dev.flint.browser.ui.screens.ReaderScreen
+import dev.flint.browser.ui.settings.SettingsScreen
 import dev.flint.browser.web.ReaderArticle
 import dev.flint.browser.web.ReaderMode
 import kotlinx.coroutines.launch
@@ -63,7 +64,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun BrowserScreen(viewModel: BrowserViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val settings by SettingsRepository.settings.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
+    var showFind by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
@@ -74,13 +77,18 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
 
     // Back closes the topmost layer first, then steps page history, else exits.
     BackHandler(
-        enabled = showReader || showBookmarks || showHistory || showDownloads || state.showTabs || state.canGoBack,
+        enabled = showSettings || showReader || showBookmarks || showHistory || showDownloads || showFind || state.showTabs || state.canGoBack,
     ) {
         when {
+            showSettings -> showSettings = false
             showReader -> showReader = false
             showBookmarks -> showBookmarks = false
             showHistory -> showHistory = false
             showDownloads -> showDownloads = false
+            showFind -> {
+                viewModel.tabManager.activeWebView?.clearMatches()
+                showFind = false
+            }
             state.showTabs -> viewModel.hideTabs()
             state.canGoBack -> viewModel.goBack()
         }
@@ -121,6 +129,11 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             onClick = { menuExpanded = false; viewModel.bookmarkCurrentPage() },
                         )
                         DropdownMenuItem(
+                            text = { Text("Find in page") },
+                            enabled = !state.activeIsBlank,
+                            onClick = { menuExpanded = false; showFind = true },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Reader mode") },
                             enabled = !state.activeIsBlank,
                             onClick = {
@@ -158,12 +171,21 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
             }
 
             // Quick-access bookmarks bar; renders nothing when there are none.
-            BookmarksBar(
-                onOpen = { viewModel.navigate(it) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface),
-            )
+            if (settings.showBookmarksBar) {
+                BookmarksBar(
+                    onOpen = { viewModel.navigate(it) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface),
+                )
+            }
+
+            if (showFind && !state.activeIsBlank) {
+                FindBar(
+                    webView = viewModel.tabManager.activeWebView,
+                    onClose = { showFind = false },
+                )
+            }
 
             if (state.isLoading) {
                 LinearProgressIndicator(
@@ -248,14 +270,9 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                 ReaderScreen(article = article, onBack = { showReader = false })
             }
         }
-    }
-
-    if (showSettings) {
-        SettingsSheet(
-            onDismiss = { showSettings = false },
-            onSetPrivacyLevel = { level -> FlintCore.nativeSetPrivacyLevel(level) },
-            onClearHistory = { FlintCore.nativeClearHistory() },
-        )
+        if (showSettings) {
+            SettingsScreen(onBack = { showSettings = false })
+        }
     }
 }
 

@@ -291,7 +291,7 @@ fn parse_line(line: &str) -> Option<Parsed> {
     let mut wildcard_host = false;
     if domain_anchor {
         let end = body
-            .find(|c| c == '^' || c == '/' || c == '?' || c == '#')
+            .find(['^', '/', '?', '#'])
             .unwrap_or(body.len());
         let raw_host = &body[..end];
         if raw_host.is_empty() {
@@ -325,13 +325,15 @@ fn parse_line(line: &str) -> Option<Parsed> {
     }
 
     // Plain `||host^` (or `@@||host^`) with no options at all: fast sets.
-    if !had_options && !wildcard_host && anchor_host.is_some() {
+    if !had_options && !wildcard_host {
         let plain_shape = body.len() == rest_start + 1 && body.as_bytes()[rest_start] == b'^';
         if plain_shape {
-            return Some(Parsed::Plain {
-                host: anchor_host.expect("checked above"),
-                exception: is_exception,
-            });
+            if let Some(host) = anchor_host {
+                return Some(Parsed::Plain {
+                    host,
+                    exception: is_exception,
+                });
+            }
         }
     }
 
@@ -346,7 +348,7 @@ fn parse_line(line: &str) -> Option<Parsed> {
         }
         let rest = &body[sep + 3..];
         let h_end = rest
-            .find(|c| c == '/' || c == '^' || c == '?' || c == '#' || c == ':')
+            .find(['/', '^', '?', '#', ':'])
             .unwrap_or(rest.len());
         let h = rest[..h_end].to_ascii_lowercase();
         (!h.is_empty()).then_some(h)
@@ -471,7 +473,7 @@ fn domain_matches(url: &str, host_pat: &str, rest: &str, right_anchor: bool) -> 
     }
     let d = sep + 3;
     let tail = &url[d..];
-    let auth_end = tail.find(|c| c == '/' || c == '?' || c == '#').unwrap_or(tail.len());
+    let auth_end = tail.find(['/', '?', '#']).unwrap_or(tail.len());
     let auth = &tail[..auth_end];
     if auth.is_empty() {
         return false;
@@ -495,7 +497,7 @@ fn domain_matches(url: &str, host_pat: &str, rest: &str, right_anchor: bool) -> 
     if rest.is_empty() {
         return true;
     }
-    glob(rest.as_bytes(), url[d + auth_end..].as_bytes(), 0, 0, right_anchor)
+    glob(rest.as_bytes(), &url.as_bytes()[d + auth_end..], 0, 0, right_anchor)
 }
 
 impl Rule {

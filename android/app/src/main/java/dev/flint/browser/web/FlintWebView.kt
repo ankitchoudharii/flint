@@ -12,6 +12,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.jni.FlintCore
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -132,29 +133,30 @@ class FlintWebView(
     }
 
     private fun configure() {
+        val appSettings = SettingsRepository.settings.value
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             useWideViewPort = true
             loadWithOverviewMode = true
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
+            textZoom = appSettings.textZoomPercent
             cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             allowContentAccess = false
             allowFileAccess = false
-            // Keep the page readable in dark mode without forcing colors everywhere.
-            forceDark = WebSettings.FORCE_DARK_OFF
+            // Keep the page readable in dark mode without forcing colors everywhere unless enabled.
+            isAlgorithmicDarkeningAllowed = appSettings.darkWebContent
         }
         isVerticalScrollBarEnabled = true
         overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
-            setAcceptThirdPartyCookies(this@FlintWebView, false)
+            setAcceptThirdPartyCookies(this@FlintWebView, !appSettings.blockThirdPartyCookies)
             flush()
         }
     }

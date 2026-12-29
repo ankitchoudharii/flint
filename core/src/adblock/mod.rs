@@ -322,7 +322,7 @@ fn normalize_site(domain: &str) -> String {
     if let Some(i) = d.find("://") {
         d = d[i + 3..].to_string();
     }
-    if let Some(i) = d.find(|c| c == '/' || c == '?' || c == '#') {
+    if let Some(i) = d.find(['/', '?', '#']) {
         d.truncate(i);
     }
     if !d.starts_with('[') {
