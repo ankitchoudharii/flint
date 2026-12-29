@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,11 +22,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -37,13 +44,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.flint.browser.jni.FlintCore
+import dev.flint.browser.ui.theme.TabletContentMaxWidth
+import dev.flint.browser.ui.theme.rememberIsTablet
 import dev.flint.browser.web.UrlUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 private const val TopSitesLimit = 12
@@ -52,23 +66,31 @@ private const val TopSitesLimit = 12
 private data class TopSite(val url: String)
 
 /**
- * Chrome/Brave-style new tab page: a prominent rounded search pill up top, and a
- * responsive grid of the user's most-visited sites below it — bookmarks first,
- * then frequently-seen history (repeat visits rank higher). Everything is read
+ * Chrome/Brave-style new tab page: a Brave-style Flint Shields stats card,
+ * prominent rounded search pill, quick-action library pills, and a responsive
+ * grid of the user's most-visited sites below — bookmarks first, then
+ * frequently-seen history (repeat visits rank higher). Everything is read
  * locally from the Rust store over JNI; any hiccup degrades to an empty grid,
  * never a crash. Letter avatars stand in for favicons (not exposed over JNI yet).
  */
 @Composable
 fun NewTabPage(
     onNavigate: (String) -> Unit,
+    blockedCount: Int = 0,
+    onOpenBookmarks: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
+    refreshTrigger: Int = 0,
 ) {
     var query by remember { mutableStateOf("") }
     // null = still loading (show nothing), empty list = loaded but no sites yet.
     var sites by remember { mutableStateOf<List<TopSite>?>(null) }
+    val isTablet = rememberIsTablet()
 
-    LaunchedEffect(Unit) {
-        sites = loadTopSites()
+    LaunchedEffect(refreshTrigger) {
+        sites = withContext(Dispatchers.IO) { loadTopSites() }
     }
 
     fun submit() {
@@ -80,10 +102,10 @@ fun NewTabPage(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = if (isTablet) 32.dp else 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(48.dp))
+        Spacer(Modifier.height(if (isTablet) 48.dp else 24.dp))
 
         Text(
             text = "Flint",
@@ -91,7 +113,11 @@ fun NewTabPage(
             color = MaterialTheme.colorScheme.primary,
         )
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
+
+        ShieldsStatsCard(blockedCount = blockedCount)
+
+        Spacer(Modifier.height(16.dp))
 
         TextField(
             value = query,
@@ -143,7 +169,17 @@ fun NewTabPage(
             ),
         )
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(16.dp))
+
+        QuickActionsRow(
+            onOpenBookmarks = onOpenBookmarks,
+            onOpenHistory = onOpenHistory,
+            onOpenDownloads = onOpenDownloads,
+            onOpenSettings = onOpenSettings,
+            isTablet = isTablet,
+        )
+
+        Spacer(Modifier.height(20.dp))
 
         val current = sites
         if (current == null) {
@@ -165,11 +201,12 @@ fun NewTabPage(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 96.dp),
+                columns = GridCells.Adaptive(minSize = if (isTablet) 112.dp else 92.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isTablet) 16.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
                 modifier = Modifier
+                    .widthIn(max = TabletContentMaxWidth)
                     .fillMaxWidth()
                     .weight(1f),
             ) {
@@ -181,7 +218,153 @@ fun NewTabPage(
     }
 }
 
-/** A single top-site tile: letter avatar in a tinted circle, host beneath. */
+/** Brave-style Flint Shields summary card showing blocked count and active privacy badge. */
+@Composable
+private fun ShieldsStatsCard(blockedCount: Int) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 640.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Shield,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column {
+                    Text(
+                        text = blockedCount.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Ads & trackers blocked",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(percent = 50),
+            ) {
+                Text(
+                    text = "Shields Up",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 1-tap tonal icon-pill row for jumping straight to browser library screens. */
+@Composable
+private fun QuickActionsRow(
+    onOpenBookmarks: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenSettings: () -> Unit,
+    isTablet: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 640.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 8.dp),
+    ) {
+        QuickActionPill(
+            icon = Icons.Filled.Bookmark,
+            label = "Bookmarks",
+            onClick = onOpenBookmarks,
+            modifier = Modifier.weight(1f),
+        )
+        QuickActionPill(
+            icon = Icons.Filled.History,
+            label = "History",
+            onClick = onOpenHistory,
+            modifier = Modifier.weight(1f),
+        )
+        QuickActionPill(
+            icon = Icons.Filled.Download,
+            label = "Downloads",
+            onClick = onOpenDownloads,
+            modifier = Modifier.weight(1f),
+        )
+        QuickActionPill(
+            icon = Icons.Filled.Settings,
+            label = "Settings",
+            onClick = onOpenSettings,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun QuickActionPill(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** A single top-site tile: letter avatar in a rounded square, host beneath. */
 @Composable
 private fun SiteTile(site: TopSite, onClick: () -> Unit) {
     val host = remember(site.url) { UrlUtils.displayHost(site.url).removePrefix("www.") }
@@ -192,14 +375,15 @@ private fun SiteTile(site: TopSite, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
-            .padding(4.dp),
+            .padding(8.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(56.dp)
-                .background(avatarColor, CircleShape),
+                .background(avatarColor, RoundedCornerShape(16.dp)),
         ) {
             Text(
                 text = letter.toString(),

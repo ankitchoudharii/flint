@@ -50,6 +50,8 @@ class FlintWebView(
     var siteShieldDomain: String? = null
         private set
 
+    private lateinit var mobileUserAgent: String
+
     init {
         configure()
         webViewClient = object : WebViewClient() {
@@ -134,6 +136,7 @@ class FlintWebView(
 
     private fun configure() {
         val appSettings = SettingsRepository.settings.value
+        mobileUserAgent = settings.userAgentString.orEmpty()
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -186,6 +189,14 @@ class FlintWebView(
         loadUrl(url, buildHeaders(url))
     }
 
+    /** Switch between desktop and mobile user-agent strings and optionally reload. */
+    fun setDesktopMode(enabled: Boolean, reload: Boolean = true) {
+        settings.userAgentString = if (enabled) DESKTOP_USER_AGENT else mobileUserAgent
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
+        if (reload) reload()
+    }
+
     /** Reload bypassing the HTTPS-upgrade path (used for the http fallback). */
     private fun pendingFallbackHttpsFor(originalHttp: String): String =
         originalHttp.replaceFirst("http://", "https://")
@@ -230,4 +241,9 @@ class FlintWebView(
             "utf-8",
             ByteArrayInputStream(ByteArray(0)),
         )
+
+    companion object {
+        const val DESKTOP_USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    }
 }

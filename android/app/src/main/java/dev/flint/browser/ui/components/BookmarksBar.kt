@@ -18,10 +18,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.flint.browser.jni.FlintCore
 import dev.flint.browser.web.UrlUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 private data class BookmarkEntry(val title: String, val url: String)
@@ -38,13 +41,12 @@ private data class BookmarkEntry(val title: String, val url: String)
 fun BookmarksBar(
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
+    refreshTrigger: Int = 0,
 ) {
     var bookmarks by remember { mutableStateOf<List<BookmarkEntry>>(emptyList()) }
 
-    // Small local SQLite query — fine to run on the caller (main) dispatcher,
-    // mirroring the bookmarks screen. A JNI hiccup yields an empty bar.
-    LaunchedEffect(Unit) {
-        bookmarks = loadBookmarks()
+    LaunchedEffect(refreshTrigger) {
+        bookmarks = withContext(Dispatchers.IO) { loadBookmarks() }
     }
 
     if (bookmarks.isEmpty()) return
@@ -74,6 +76,7 @@ private fun BookmarkChip(
         shape = MaterialTheme.shapes.small,
         modifier = Modifier
             .widthIn(max = 180.dp)
+            .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onOpen),
     ) {
         Text(

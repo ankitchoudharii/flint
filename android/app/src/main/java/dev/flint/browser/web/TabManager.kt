@@ -35,6 +35,7 @@ class TabManager(
         var canGoBack: Boolean = false,
         var canGoForward: Boolean = false,
         var favicon: Bitmap? = null,
+        var desktopMode: Boolean = false,
         /** True when the WebView has been destroyed to free RAM. */
         var isAsleep: Boolean = false,
         /** Live WebView; null while blank or asleep. Not part of tab identity. */
@@ -112,6 +113,9 @@ class TabManager(
         val wv = FlintWebView(context, listenerFor(tab))
         tab.webView = wv
         tab.isAsleep = false
+        if (tab.desktopMode) {
+            wv.setDesktopMode(true, reload = false)
+        }
         wv.navigate(tab.url)
     }
 
@@ -158,6 +162,38 @@ class TabManager(
     fun goForward() { activeTab?.webView?.goForward() }
     fun reload() { activeTab?.webView?.reload() }
     fun stopLoading() { activeTab?.webView?.stopLoading() }
+
+    fun toggleDesktopMode() {
+        val tab = activeTab ?: return
+        tab.desktopMode = !tab.desktopMode
+        activeWebView?.setDesktopMode(tab.desktopMode)
+        emit()
+    }
+
+    fun goHome() {
+        val tab = activeTab ?: return
+        tab.webView?.destroy()
+        tab.webView = null
+        tab.url = ""
+        tab.title = ""
+        tab.isLoading = false
+        tab.progress = 0
+        tab.canGoBack = false
+        tab.canGoForward = false
+        tab.isAsleep = false
+        emit()
+    }
+
+    fun closeAllTabs() {
+        for (tab in _tabs) {
+            tab.webView?.destroy()
+            tab.webView = null
+        }
+        _tabs.clear()
+        activeTabId = -1L
+        newTab(activate = true)
+        emit()
+    }
 
     fun setSleepAfter(ms: Long) { memorySaver.sleepAfterMs = ms }
 

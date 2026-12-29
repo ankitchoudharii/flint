@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,7 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.flint.browser.jni.FlintCore
+import dev.flint.browser.ui.theme.TabletContentMaxWidth
 import dev.flint.browser.web.UrlUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 private data class Bookmark(val title: String, val url: String)
@@ -50,12 +56,14 @@ fun BookmarksScreen(
     var bookmarks by remember { mutableStateOf<List<Bookmark>>(emptyList()) }
     var reloadToken by remember { mutableStateOf(0) }
 
-    // Small local SQLite query — fine to run on the caller (main) dispatcher.
     LaunchedEffect(reloadToken) {
-        bookmarks = loadBookmarks()
+        bookmarks = withContext(Dispatchers.IO) { loadBookmarks() }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -86,11 +94,15 @@ fun BookmarksScreen(
                 )
             }
         } else {
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .widthIn(max = TabletContentMaxWidth)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + navBottom),
             ) {
-                items(bookmarks) { bookmark ->
+                items(bookmarks, key = { it.url }) { bookmark ->
                     BookmarkRow(
                         bookmark = bookmark,
                         onOpen = { onOpen(bookmark.url) },
