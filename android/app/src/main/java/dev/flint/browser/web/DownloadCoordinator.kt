@@ -1,6 +1,12 @@
 package dev.flint.browser.web
 
+import android.content.ContentValues
+import android.content.Context
 import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.MimeTypeMap
 import dev.flint.browser.jni.FlintCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /** What the shell should show for a download. */
 enum class DownloadState {
@@ -37,6 +45,8 @@ data class DownloadItem(
     val lastChangeMs: Long = System.currentTimeMillis(),
     /** Absolute path of the finished file (engine storage), set once Completed. */
     val localPath: String = "",
+    /** Public MediaStore content:// URI in Downloads/, set once exported. */
+    val publicUri: Uri? = null,
 )
 
 private val DownloadState.isTerminal: Boolean
@@ -45,111 +55,141 @@ private val DownloadState.isTerminal: Boolean
         this == DownloadState.Failed
 
 /**
- * Session registry of engine downloads: the single place the shell asks
- * [FlintCore] to start/pause/resume/cancel a download, and the observable list
- * the UI renders. Downloads live only as long as the app process (no DB yet);
- * the engine keeps the task table for the whole session too.
- *
- * The engine exposes progress but **not** task state over JNI, so states are
- * inferred:
- * * `Completed` once progress reaches 1.0 (every byte has arrived).
- * * `Paused` / `Cancelled` from user actions, mirroring the engine's own
- *   guards (pause only applies to running tasks, cancel never overwrites a
- *   terminal state).
- * * `Failed` when a download with a *known* size sits at the same progress for
- *   [STALL_TIMEOUT_MS]: the engine's read timeout is 60 s per chunk, so a
- *   frozen ratio that long has already errored out there.
- * * Downloads whose total size is unknown (chunked responses) report -1.0
- *   forever — completion is not detectable for them without a JNI state
- *   getter, so they stay `Downloading` with an indeterminate bar. That is the
- *   one visible wart; a `nativeDownloadState(id)` would fix it.
- *
- * All state moves happen under [lock] and are published to [items] as an
- * immutable snapshot, so [start] may be called from any thread (a JNI callback
- * today, a menu click tomorrow) while the UI collects on the main thread.
+ * Session registry of engine downloads. Automatically polls while any download
+ * is active (even when DownloadsScreen is closed) and exports completed files
+ * to Android's public Downloads/ folder via MediaStore.
  */
 object DownloadCoordinator {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private var appContext: Context? = null
     private val lock = Any()
     private val downloads = mutableListOf<DownloadItem>()
+    private var localSyntheticId = -1000L
 
     private val _items = MutableStateFlow<List<DownloadItem>>(emptyList())
-
-    /** Every download started this session, oldest first. Collect from the UI. */
     val items: StateFlow<List<DownloadItem>> = _items.asStateFlow()
 
     private var pollJob: Job? = null
 
-    // ---- actions ------------------------------------------------------------
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
 
     /**
-     * Ask the engine to download `url`, saved as `fileName` (sanitized
-     * engine-side; see [fileNameFromUrl] for a sensible default). Returns the
-     * task id, or **-1** when the engine refused — invalid URL, non-http(s)
-     * scheme, or engine not up. Refusals are *not* tracked; the caller can
-     * surface them (toast/snackbar).
+     * Ask the engine to download [url], saved as [fileName], forwarding WebView
+     * [cookie] when available. Also handles `data:` URIs directly.
      */
-    fun start(url: String, fileName: String): Long {
-        val id = runCatching { FlintCore.nativeDownloadStart(url, fileName) }.getOrDefault(-1L)
+    fun start(url: String, fileName: String, cookie: String? = null): Long {
+        if (url.startsWith("data:", ignoreCase = true)) {
+            return startDataUriDownload(url, fileName)
+        }
+        val id = runCatching {
+            if (!cookie.isNullOrBlank()) {
+                FlintCore.nativeDownloadStartWithCookie(url, fileName, cookie)
+            } else {
+                FlintCore.nativeDownloadStart(url, fileName)
+            }
+        }.getOrDefault(-1L)
         if (id < 0L) return id
         synchronized(lock) {
-            downloads += DownloadItem(id = id, url = url, fileName = fileName)
+            downloads.add(0, DownloadItem(id = id, url = url, fileName = fileName))
             _items.value = downloads.toList()
+        }
+        beginPolling()
+        return id
+    }
+
+    private fun startDataUriDownload(dataUrl: String, suggestedName: String): Long {
+        val ctx = appContext ?: return -1L
+        val id = synchronized(lock) {
+            val next = localSyntheticId--
+            downloads.add(0, DownloadItem(id = next, url = dataUrl.take(120), fileName = suggestedName))
+            _items.value = downloads.toList()
+            next
+        }
+        scope.launch {
+            val exported = withContext(Dispatchers.IO) {
+                runCatching {
+                    val comma = dataUrl.indexOf(',')
+                    if (comma < 0) return@runCatching null
+                    val meta = dataUrl.substring(5, comma)
+                    val payload = dataUrl.substring(comma + 1)
+                    val mime = meta.substringBefore(';').ifBlank { "application/octet-stream" }
+                    val bytes = if (meta.contains(";base64", ignoreCase = true)) {
+                        Base64.decode(payload, Base64.DEFAULT)
+                    } else {
+                        Uri.decode(payload).toByteArray()
+                    }
+                    exportBytesToDownloads(ctx, suggestedName, mime, bytes)
+                }.getOrNull()
+            }
+            update(id) { item ->
+                if (exported != null) {
+                    item.copy(state = DownloadState.Completed, progress = 1f, publicUri = exported)
+                } else {
+                    item.copy(state = DownloadState.Failed)
+                }
+            }
         }
         return id
     }
 
-    /** Pause a running download; a no-op for anything else (mirrors the engine). */
     fun pause(id: Long) {
+        if (id < 0L) return
         runCatching { FlintCore.nativeDownloadPause(id) }
         update(id) { item ->
-            if (item.state == DownloadState.Downloading) {
-                item.copy(state = DownloadState.Paused)
-            } else {
-                null
-            }
+            if (item.state == DownloadState.Downloading) item.copy(state = DownloadState.Paused) else null
         }
     }
 
-    /** Resume a paused download; a no-op for anything else (mirrors the engine). */
     fun resume(id: Long) {
+        if (id < 0L) return
         runCatching { FlintCore.nativeDownloadResume(id) }
         update(id) { item ->
             if (item.state == DownloadState.Paused) {
-                // Restart the stall clock: parked workers may take a moment to wake.
                 item.copy(state = DownloadState.Downloading, lastChangeMs = System.currentTimeMillis())
             } else {
                 null
             }
         }
+        beginPolling()
     }
 
-    /**
-     * Cancel for good. Terminal downloads keep their terminal state, exactly
-     * like the engine (a cancel that races completion never rewrites history).
-     */
     fun cancel(id: Long) {
-        runCatching { FlintCore.nativeDownloadCancel(id) }
+        if (id >= 0L) runCatching { FlintCore.nativeDownloadCancel(id) }
         update(id) { item ->
             if (item.state.isTerminal) null else item.copy(state = DownloadState.Cancelled)
         }
     }
 
-    /** Raw engine progress for `id`: 0.0..1.0, or -1.0 when unknown. */
+    fun retry(id: Long) {
+        val existing = synchronized(lock) { downloads.firstOrNull { it.id == id } } ?: return
+        remove(id)
+        start(existing.url, existing.fileName)
+    }
+
+    fun remove(id: Long) {
+        synchronized(lock) {
+            downloads.removeAll { it.id == id }
+            _items.value = downloads.toList()
+        }
+    }
+
+    fun clearCompleted() {
+        synchronized(lock) {
+            downloads.removeAll { it.state.isTerminal }
+            _items.value = downloads.toList()
+        }
+    }
+
     fun progressOf(id: Long): Double =
         runCatching { FlintCore.nativeDownloadProgress(id) }.getOrDefault(-1.0)
 
-    /** Absolute path of a finished download's file, or "" when unavailable. */
     private fun downloadedPath(id: Long): String =
         runCatching { FlintCore.nativeDownloadPath(id) }.getOrDefault("")
 
-    /**
-     * Best-effort file name for [url]: the last path segment, minus query and
-     * fragment, percent-decoded when it decodes cleanly, or "download" when the
-     * URL has no usable segment. The engine sanitizes the name again anyway.
-     */
     fun fileNameFromUrl(url: String): String {
         val raw = url.substringBefore('?').substringBefore('#').substringAfterLast('/').trim()
         val decoded = runCatching { Uri.decode(raw) }.getOrDefault(raw)
@@ -158,63 +198,62 @@ object DownloadCoordinator {
 
     // ---- polling ------------------------------------------------------------
 
-    /**
-     * Begin refreshing in-flight downloads roughly every [POLL_INTERVAL_MS]
-     * until [stopPolling]. Idempotent — every composition of the downloads
-     * screen may call it. The loop runs on the main dispatcher; the JNI reads
-     * it performs are lock+atomic only, in line with the other main-thread
-     * engine calls in this codebase.
-     */
     fun beginPolling() {
         synchronized(lock) {
             if (pollJob?.isActive == true) return
             pollJob = scope.launch {
                 while (isActive) {
-                    refreshProgress()
+                    val anyActive = refreshProgress()
+                    if (!anyActive) break
                     delay(POLL_INTERVAL_MS)
                 }
+                synchronized(lock) { pollJob = null }
             }
         }
     }
 
-    /** Stop the polling loop; safe to call when nothing is polling. */
     fun stopPolling() {
-        synchronized(lock) {
-            pollJob?.cancel()
-            pollJob = null
+        // Keep polling while downloads are actively running so completion & MediaStore export succeed.
+        val hasRunning = synchronized(lock) { downloads.any { it.state == DownloadState.Downloading } }
+        if (!hasRunning) {
+            synchronized(lock) {
+                pollJob?.cancel()
+                pollJob = null
+            }
         }
     }
 
     // ---- internals ----------------------------------------------------------
 
-    /**
-     * One polling tick over every non-terminal item:
-     * * progress ≥ 1.0 → `Completed` (covers the pause/completion race too);
-     * * paused items are frozen by user intent — nothing to learn until resumed;
-     * * progress < 0 → the engine has no size for this task (yet or ever):
-     *   leave it indeterminate rather than guess;
-     * * a changed ratio updates progress and restarts the stall clock;
-     * * an unchanged ratio older than [STALL_TIMEOUT_MS] → `Failed`.
-     */
-    private fun refreshProgress() {
+    private fun refreshProgress(): Boolean {
         val now = System.currentTimeMillis()
+        val newlyCompleted = mutableListOf<DownloadItem>()
+        var anyActive = false
         synchronized(lock) {
             var changed = false
             for (i in downloads.indices) {
                 val item = downloads[i]
                 if (item.state.isTerminal) continue
-                // Engine state codes: 0 Running, 1 Paused, 2 Completed, 3 Cancelled,
-                // 4 Failed, -1 unknown. The engine's state is authoritative — it
-                // completes chunked downloads that have no total size to infer from.
+                if (item.state == DownloadState.Downloading) anyActive = true
+                if (item.id < 0L) continue
+
                 val engineState = runCatching { FlintCore.nativeDownloadState(item.id) }.getOrDefault(-1)
                 val p = progressOf(item.id)
                 val next = when (engineState) {
-                    2 -> item.copy(state = DownloadState.Completed, progress = 1f, localPath = downloadedPath(item.id))
+                    2 -> item.copy(
+                        state = DownloadState.Completed,
+                        progress = 1f,
+                        localPath = downloadedPath(item.id),
+                    )
                     3 -> item.copy(state = DownloadState.Cancelled)
                     4 -> item.copy(state = DownloadState.Failed)
                     1 -> if (item.state == DownloadState.Downloading) item.copy(state = DownloadState.Paused) else null
                     else -> when {
-                        p >= 1.0 -> item.copy(state = DownloadState.Completed, progress = 1f, localPath = downloadedPath(item.id))
+                        p >= 1.0 -> item.copy(
+                            state = DownloadState.Completed,
+                            progress = 1f,
+                            localPath = downloadedPath(item.id),
+                        )
                         item.state == DownloadState.Paused -> null
                         p < 0.0 -> null
                         p.toFloat() != item.progress ->
@@ -227,13 +266,74 @@ object DownloadCoordinator {
                 if (next != null) {
                     downloads[i] = next
                     changed = true
+                    if (next.state == DownloadState.Completed && next.localPath.isNotBlank()) {
+                        newlyCompleted += next
+                    }
                 }
             }
             if (changed) _items.value = downloads.toList()
         }
+        for (completed in newlyCompleted) {
+            exportCompletedFile(completed)
+        }
+        return anyActive
     }
 
-    /** Apply [transform] to the item [id]; a null result leaves the list alone. */
+    private fun exportCompletedFile(item: DownloadItem) {
+        val ctx = appContext ?: return
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = File(item.localPath)
+                    if (!file.exists()) return@runCatching null
+                    val ext = item.fileName.substringAfterLast('.', "").lowercase()
+                    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                        ?: "application/octet-stream"
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, item.fileName)
+                        put(MediaStore.Downloads.MIME_TYPE, mime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Flint")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val resolver = ctx.contentResolver
+                    val destUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: return@runCatching null
+                    resolver.openOutputStream(destUri)?.use { out ->
+                        file.inputStream().use { it.copyTo(out) }
+                    }
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(destUri, values, null, null)
+                    destUri
+                }.getOrNull()
+            }
+            if (uri != null) {
+                update(item.id) { it.copy(publicUri = uri) }
+            }
+        }
+    }
+
+    private fun exportBytesToDownloads(
+        ctx: Context,
+        fileName: String,
+        mime: String,
+        bytes: ByteArray,
+    ): Uri? {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.MIME_TYPE, mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Flint")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val resolver = ctx.contentResolver
+        val destUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+        resolver.openOutputStream(destUri)?.use { it.write(bytes) }
+        values.clear()
+        values.put(MediaStore.Downloads.IS_PENDING, 0)
+        resolver.update(destUri, values, null, null)
+        return destUri
+    }
+
     private fun update(id: Long, transform: (DownloadItem) -> DownloadItem?) {
         synchronized(lock) {
             val idx = downloads.indexOfFirst { it.id == id }
@@ -244,13 +344,6 @@ object DownloadCoordinator {
         }
     }
 
-    private const val POLL_INTERVAL_MS = 500L
-
-    /**
-     * How long a download may sit at the same *known* progress before the
-     * engine is considered to have failed it. The engine's own read timeout is
-     * 60 s per chunk (a live download always moves inside that window), so a
-     * frozen ratio this long has already errored out there.
-     */
+    private const val POLL_INTERVAL_MS = 450L
     private const val STALL_TIMEOUT_MS = 90_000L
 }

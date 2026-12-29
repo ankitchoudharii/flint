@@ -151,6 +151,9 @@ impl AdblockEngine {
         page_domain: Option<&str>,
         ty: ResourceType,
     ) -> bool {
+        if ty == ResourceType::MainFrame {
+            return false;
+        }
         let Some(host) = Self::extract_host(url) else {
             return false;
         };

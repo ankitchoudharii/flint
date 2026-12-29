@@ -46,6 +46,7 @@ interface FlintWebViewListener {
     ): Boolean = false
     fun onOpenNewTab(url: String) {}
     fun onContextMenu(linkUrl: String?, imageUrl: String?) {}
+    fun onDownloadStarted(fileName: String, started: Boolean) {}
 }
 
 /**
@@ -89,11 +90,14 @@ class FlintWebView(
                     return false
                 }
                 if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) {
-                    // External app scheme (mailto:, tel:, intent:, etc.): hand off safely.
+                    // External app scheme (intent://, mailto:, tel:, etc.): hand off safely.
                     runCatching {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        val intent = if (url.startsWith("intent://", ignoreCase = true)) {
+                            Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                        } else {
+                            Intent(Intent.ACTION_VIEW, Uri.parse(url))
                         }
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(intent)
                     }
                     return true
@@ -226,6 +230,13 @@ class FlintWebView(
                 }
             }
 
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: android.webkit.GeolocationPermissions.Callback?,
+            ) {
+                callback?.invoke(origin, true, false)
+            }
+
             override fun onCreateWindow(
                 view: WebView?,
                 isDialog: Boolean,
@@ -261,22 +272,23 @@ class FlintWebView(
         }
 
         // A site handing us a file we can't render: let the Rust engine download
-        // it and the Downloads screen track it, instead of the WebView fumbling it.
+        // it with WebView cookies and export it to Downloads/Flint/.
         setDownloadListener { url, _, contentDisposition, mimetype, _ ->
             val guessed = URLUtil.guessFileName(url, contentDisposition, mimetype)
-            val id = DownloadCoordinator.start(url, guessed)
+            val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+            val id = DownloadCoordinator.start(url, guessed, cookie)
+            listener?.onDownloadStarted(guessed, id >= 0L)
             if (id < 0L) android.util.Log.w("FlintWebView", "download refused: $url")
         }
     }
 
     private fun configure() {
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         val appSettings = SettingsRepository.settings.value
         mobileUserAgent = settings.userAgentString.orEmpty()
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            @Suppress("DEPRECATION")
-            databaseEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
             mediaPlaybackRequiresUserGesture = false
@@ -301,10 +313,10 @@ class FlintWebView(
     fun applySettings(appSettings: FlintSettings) {
         settings.textZoom = appSettings.textZoomPercent
         settings.isAlgorithmicDarkeningAllowed = appSettings.darkWebContent
-        CookieManager.getInstance().apply {
-            setAcceptThirdPartyCookies(this@FlintWebView, !appSettings.blockThirdPartyCookies)
-            flush()
-        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(
+            this@FlintWebView,
+            !appSettings.blockThirdPartyCookies,
+        )
     }
 
     /**

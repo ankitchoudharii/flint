@@ -1,5 +1,7 @@
 package dev.flint.browser.ui.settings
 
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.AlertDialog
@@ -83,6 +85,10 @@ fun PrivacySection() {
                 TextButton(
                     onClick = {
                         runCatching { FlintCore.nativeClearHistory() }
+                        runCatching {
+                            CookieManager.getInstance().removeAllCookies(null)
+                            WebStorage.getInstance().deleteAllData()
+                        }
                         confirmClear = false
                     },
                 ) {

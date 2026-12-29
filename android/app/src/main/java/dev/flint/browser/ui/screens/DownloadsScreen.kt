@@ -47,6 +47,7 @@ import dev.flint.browser.web.DownloadState
 import dev.flint.browser.web.UrlUtils
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
@@ -88,8 +89,13 @@ fun DownloadsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Text(
                 text = "Downloads",
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(start = 8.dp),
+                modifier = Modifier.weight(1f).padding(start = 8.dp),
             )
+            if (items.any { it.state != DownloadState.Downloading && it.state != DownloadState.Paused }) {
+                TextButton(onClick = { DownloadCoordinator.clearCompleted() }) {
+                    Text("Clear done")
+                }
+            }
         }
 
         // ---- list or empty state ----------------------------------------------
@@ -207,35 +213,44 @@ private fun DownloadCard(item: DownloadItem) {
 
             val active = item.state == DownloadState.Downloading ||
                 item.state == DownloadState.Paused
-            if (active || item.state == DownloadState.Completed) {
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    if (item.state == DownloadState.Completed && item.localPath.isNotBlank()) {
-                        TextButton(onClick = { openOrShare(context, item.localPath, share = false) }) {
-                            Text("Open")
-                        }
-                        TextButton(onClick = { openOrShare(context, item.localPath, share = true) }) {
-                            Text("Share")
-                        }
+            val canOpen = item.state == DownloadState.Completed &&
+                (item.publicUri != null || item.localPath.isNotBlank())
+            Spacer(Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                if (canOpen) {
+                    TextButton(onClick = { openOrShare(context, item.publicUri, item.localPath, share = false) }) {
+                        Text("Open")
                     }
-                    if (active) {
-                        TextButton(
-                            onClick = {
-                                if (item.state == DownloadState.Downloading) {
-                                    DownloadCoordinator.pause(item.id)
-                                } else {
-                                    DownloadCoordinator.resume(item.id)
-                                }
-                            },
-                        ) {
-                            Text(if (item.state == DownloadState.Downloading) "Pause" else "Resume")
-                        }
-                        TextButton(onClick = { DownloadCoordinator.cancel(item.id) }) {
-                            Text("Cancel")
-                        }
+                    TextButton(onClick = { openOrShare(context, item.publicUri, item.localPath, share = true) }) {
+                        Text("Share")
+                    }
+                }
+                if (item.state == DownloadState.Failed || item.state == DownloadState.Cancelled) {
+                    TextButton(onClick = { DownloadCoordinator.retry(item.id) }) {
+                        Text("Retry")
+                    }
+                }
+                if (active) {
+                    TextButton(
+                        onClick = {
+                            if (item.state == DownloadState.Downloading) {
+                                DownloadCoordinator.pause(item.id)
+                            } else {
+                                DownloadCoordinator.resume(item.id)
+                            }
+                        },
+                    ) {
+                        Text(if (item.state == DownloadState.Downloading) "Pause" else "Resume")
+                    }
+                    TextButton(onClick = { DownloadCoordinator.cancel(item.id) }) {
+                        Text("Cancel")
+                    }
+                } else {
+                    TextButton(onClick = { DownloadCoordinator.remove(item.id) }) {
+                        Text("Remove")
                     }
                 }
             }
@@ -249,13 +264,15 @@ private fun DownloadCard(item: DownloadItem) {
  * provider's `files-path` root covers, so the file is served as a content:// URI
  * with a read grant — no raw file:// exposure, no broad storage permission.
  */
-private fun openOrShare(context: Context, path: String, share: Boolean) {
-    if (path.isBlank()) return
-    val file = File(path)
-    if (!file.exists()) return
-    val uri = runCatching {
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    }.getOrNull() ?: return
+private fun openOrShare(context: Context, publicUri: Uri?, path: String, share: Boolean) {
+    val uri = publicUri ?: run {
+        if (path.isBlank()) return
+        val file = File(path)
+        if (!file.exists()) return
+        runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull() ?: return
+    }
     val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: "*/*"
     val intent = if (share) {
         Intent(Intent.ACTION_SEND).apply {

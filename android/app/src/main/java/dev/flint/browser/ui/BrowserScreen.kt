@@ -211,6 +211,11 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
         }
     }
 
+    DisposableEffect(viewModel) {
+        viewModel.onDownloadFeedback = { msg -> notify(msg) }
+        onDispose { viewModel.onDownloadFeedback = null }
+    }
+
     val toggleBookmark: () -> Unit = {
         val added = viewModel.toggleBookmarkCurrentPage()
         notify(if (added) "Bookmark added" else "Bookmark removed")
@@ -334,12 +339,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 onToggleBookmark = toggleBookmark,
                                 modifier = Modifier.weight(1f),
                             )
-                            BraveShieldsButton(
-                                blockedCount = state.blockedCount,
-                                enabled = !state.activeIsBlank,
-                                onClick = { if (!state.activeIsBlank) showShieldSheet = true },
-                            )
-                            Spacer(Modifier.size(2.dp))
+                            Spacer(Modifier.size(4.dp))
                             IconButton(
                                 onClick = shareCurrentPage,
                                 enabled = !state.activeIsBlank,
@@ -412,11 +412,6 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 4.dp),
-                        )
-                        BraveShieldsButton(
-                            blockedCount = state.blockedCount,
-                            enabled = !state.activeIsBlank,
-                            onClick = { if (!state.activeIsBlank) showShieldSheet = true },
                         )
                         IconButton(
                             onClick = { viewModel.toggleTabs() },
@@ -633,12 +628,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                     popupAbove = true,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(end = 2.dp),
-                                )
-                                BraveShieldsButton(
-                                    blockedCount = state.blockedCount,
-                                    enabled = !state.activeIsBlank,
-                                    onClick = { if (!state.activeIsBlank) showShieldSheet = true },
+                                        .padding(end = 4.dp),
                                 )
                                 IconButton(
                                     onClick = { viewModel.toggleTabs() },

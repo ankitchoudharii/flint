@@ -284,6 +284,30 @@ pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeDownloadStart<
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeDownloadStartWithCookie<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    url: JString<'local>,
+    file_name: JString<'local>,
+    cookie: JString<'local>,
+) -> jlong {
+    let Some(reg) = Engine::downloader() else {
+        return -1;
+    };
+    let url = s(&mut env, url);
+    let name = s(&mut env, file_name);
+    let cookie = s(&mut env, cookie);
+    let cookie_opt = if cookie.trim().is_empty() {
+        None
+    } else {
+        Some(cookie.as_str())
+    };
+    reg.start_with_cookie(&url, &name, cookie_opt)
+        .map(|id| id as jlong)
+        .unwrap_or(-1)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_flint_browser_jni_FlintCore_nativeDownloadPause<'local>(
     _env: JNIEnv<'local>,
     _class: JClass<'local>,

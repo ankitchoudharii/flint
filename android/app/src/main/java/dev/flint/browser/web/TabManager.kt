@@ -27,6 +27,7 @@ interface TabUiEvents {
         params: WebChromeClient.FileChooserParams,
     ): Boolean
     fun onContextMenu(linkUrl: String?, imageUrl: String?)
+    fun onDownloadStarted(fileName: String, started: Boolean)
 }
 
 /**
@@ -380,6 +381,10 @@ class TabManager(
 
         override fun onContextMenu(linkUrl: String?, imageUrl: String?) {
             uiEvents?.onContextMenu(linkUrl, imageUrl)
+        }
+
+        override fun onDownloadStarted(fileName: String, started: Boolean) {
+            uiEvents?.onDownloadStarted(fileName, started)
         }
     }
 

@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.jni.FlintCore
+import dev.flint.browser.web.DownloadCoordinator
 import java.io.File
 
 /**
@@ -16,6 +17,7 @@ class FlintApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        DownloadCoordinator.init(this)
 
         val dataDir = File(filesDir, "flint").absolutePath
         val ok = runCatching { FlintCore.nativeInit(dataDir) }

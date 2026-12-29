@@ -89,6 +89,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     private val _fullscreenSession = MutableStateFlow<FullscreenSession?>(null)
     val fullscreenSession: StateFlow<FullscreenSession?> = _fullscreenSession.asStateFlow()
 
+    var onDownloadFeedback: ((String) -> Unit)? = null
     var fileChooserLauncher: ((ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean)? = null
 
     @Volatile
@@ -117,6 +118,12 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
             override fun onContextMenu(linkUrl: String?, imageUrl: String?) {
                 _contextMenuTarget.value = ContextMenuTarget(linkUrl, imageUrl)
+            }
+
+            override fun onDownloadStarted(fileName: String, started: Boolean) {
+                onDownloadFeedback?.invoke(
+                    if (started) "Downloading $fileName…" else "Could not download $fileName",
+                )
             }
         }
 

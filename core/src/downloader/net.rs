@@ -168,6 +168,38 @@ pub(crate) struct CookieJar {
 }
 
 impl CookieJar {
+    /// Pre-seed cookies from an HTTP `Cookie:` header string (e.g. from WebView).
+    pub(crate) fn seed_header(&self, target: &Url, cookie_header: &str) {
+        let mut parsed: Vec<(String, String)> = Vec::new();
+        for pair in cookie_header.split(';') {
+            let Some((name, val)) = pair.split_once('=') else { continue };
+            let (name, val) = (name.trim(), val.trim());
+            if name.is_empty() || name.chars().any(|c| c.is_control()) || val.chars().any(|c| c.is_control()) {
+                continue;
+            }
+            parsed.push((name.to_string(), val.to_string()));
+        }
+        if parsed.is_empty() {
+            return;
+        }
+        let key = origin_key(target);
+        let mut jar = self.inner.lock();
+        if jar.len() >= MAX_COOKIE_ORIGINS && !jar.contains_key(&key) {
+            jar.clear();
+        }
+        let entry = jar.entry(key).or_default();
+        for (name, val) in parsed {
+            match entry.iter_mut().find(|(n, _)| *n == name) {
+                Some(slot) => slot.1 = val,
+                None => entry.push((name, val)),
+            }
+        }
+        if entry.len() > MAX_COOKIES_PER_ORIGIN {
+            let excess = entry.len() - MAX_COOKIES_PER_ORIGIN;
+            entry.drain(..excess);
+        }
+    }
+
     /// Add the stored cookies of `target`'s origin to `req`, if any.
     fn attach(&self, target: &Url, req: RequestBuilder) -> RequestBuilder {
         let jar = self.inner.lock();

@@ -18,26 +18,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,9 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -65,16 +56,11 @@ import org.json.JSONArray
 
 private const val TopSitesLimit = 12
 
-/** One tile in the top-sites grid. */
 private data class TopSite(val url: String)
 
 /**
- * Chrome/Brave-style new tab page: a Brave-style Flint Shields stats card,
- * prominent rounded search pill, quick-action library pills, and a responsive
- * grid of the user's most-visited sites below — bookmarks first, then
- * frequently-seen history (repeat visits rank higher). Everything is read
- * locally from the Rust store over JNI; any hiccup degrades to an empty grid,
- * never a crash. Letter avatars stand in for favicons (not exposed over JNI yet).
+ * Minimal, Apple-inspired Start Page: pure neutral canvas, clean search pill,
+ * and monochrome squircle Favorites grid with zero visual clutter.
  */
 @Composable
 fun NewTabPage(
@@ -89,12 +75,15 @@ fun NewTabPage(
     refreshTrigger: Int = 0,
 ) {
     var query by remember { mutableStateOf("") }
-    // null = still loading (show nothing), empty list = loaded but no sites yet.
-    var sites by remember { mutableStateOf<List<TopSite>?>(null) }
+    var sites by remember { mutableStateOf<List<TopSite>>(emptyList()) }
     val isTablet = rememberIsTablet()
 
-    LaunchedEffect(refreshTrigger) {
-        sites = withContext(Dispatchers.IO) { loadTopSites() }
+    LaunchedEffect(refreshTrigger, isPrivate) {
+        if (!isPrivate) {
+            sites = withContext(Dispatchers.IO) { loadTopSites() }
+        } else {
+            sites = emptyList()
+        }
     }
 
     fun submit() {
@@ -102,408 +91,185 @@ fun NewTabPage(
         if (q.isNotEmpty()) onNavigate(q)
     }
 
-    val bgBrush = Brush.verticalGradient(
-        colors = if (isPrivate) {
-            listOf(
-                MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
-                MaterialTheme.colorScheme.background,
-            )
-        } else {
-            listOf(
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                MaterialTheme.colorScheme.secondary.copy(alpha = 0.05f),
-                MaterialTheme.colorScheme.background,
-            )
-        },
-    )
-
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .background(bgBrush)
-            .padding(horizontal = if (isTablet) 32.dp else 20.dp),
+            .padding(horizontal = if (isTablet) 40.dp else 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(if (isTablet) 40.dp else 20.dp))
+        Spacer(Modifier.height(if (isTablet) 56.dp else 36.dp))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
+        if (isPrivate) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
-                    .size(36.dp)
-                    .background(
-                        if (isPrivate) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                        RoundedCornerShape(10.dp),
-                    ),
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
             ) {
                 Icon(
-                    imageVector = if (isPrivate) Icons.Filled.VisibilityOff else Icons.Filled.Shield,
+                    imageVector = Icons.Filled.VisibilityOff,
                     contentDescription = null,
-                    tint = if (isPrivate) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(22.dp),
                 )
+                Text(
+                    text = "Private",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
             }
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = if (isPrivate) "Private Tab" else "Flint",
+                text = "History, session tabs, and site data are not saved after you close private tabs.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+            )
+        } else {
+            Text(
+                text = "Flint",
                 style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
             )
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
 
-        if (isPrivate) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 640.dp),
-            ) {
-                Text(
-                    text = "You've gone private. Flint won't save your browsing history, session tabs, or site storage after you close all private tabs.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(14.dp),
-                )
-            }
-        } else {
-            ShieldsStatsCard(blockedCount = blockedCount)
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        TextField(
-            value = query,
-            onValueChange = { query = it },
+        // Minimal Apple-style search bar
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 640.dp),
-            placeholder = {
-                Text(
-                    text = "Search or type URL",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            leadingIcon = {
+                .widthIn(max = 560.dp)
+                .height(48.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Icon(
-                    Icons.Filled.Search,
+                    imageVector = Icons.Filled.Search,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
-            },
-            trailingIcon = {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Search or enter website",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(
+                            onGo = { submit() },
+                            onSearch = { submit() },
+                            onDone = { submit() },
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
+                    IconButton(
+                        onClick = { query = "" },
+                        modifier = Modifier.size(28.dp),
+                    ) {
                         Icon(
-                            Icons.Filled.Close,
-                            contentDescription = "Clear search",
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Clear",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(percent = 50),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(
-                onGo = { submit() },
-                onSearch = { submit() },
-                onDone = { submit() },
-            ),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                cursorColor = MaterialTheme.colorScheme.primary,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-        )
+            }
+        }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(28.dp))
 
-        QuickActionsRow(
-            onOpenBookmarks = onOpenBookmarks,
-            onOpenHistory = onOpenHistory,
-            onOpenDownloads = onOpenDownloads,
-            onOpenSettings = onOpenSettings,
-            isTablet = isTablet,
-        )
-
-        Spacer(Modifier.height(20.dp))
-
-        val current = sites
-        if (current == null) {
-            // Still loading — keep the page calm, show nothing yet.
-            Spacer(Modifier.weight(1f))
-        } else if (current.isEmpty()) {
-            Box(
+        if (!isPrivate && sites.isNotEmpty()) {
+            Text(
+                text = "Favorites",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Sites you visit often will show up here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        } else {
+                    .widthIn(max = TabletContentMaxWidth)
+                    .padding(bottom = 12.dp),
+            )
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = if (isTablet) 112.dp else 92.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (isTablet) 16.dp else 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                columns = GridCells.Adaptive(minSize = if (isTablet) 96.dp else 78.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isTablet) 16.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier
                     .widthIn(max = TabletContentMaxWidth)
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                items(current, key = { it.url }) { site ->
+                items(sites, key = { it.url }) { site ->
                     SiteTile(site = site, onClick = { onNavigate(site.url) })
                 }
             }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
     }
 }
 
-/** Brave-style Privacy Stats card showing blocked count, estimated data saved, and time saved. */
-@Composable
-private fun ShieldsStatsCard(blockedCount: Int) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = 640.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Shield,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Flint Privacy Stats",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Surface(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(percent = 50),
-                ) {
-                    Text(
-                        text = "Shields Up",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                StatMetricColumn(
-                    value = blockedCount.toString(),
-                    label = "Trackers & ads",
-                    highlight = true,
-                    modifier = Modifier.weight(1f),
-                )
-                StatMetricColumn(
-                    value = formatDataSaved(blockedCount),
-                    label = "Est. data saved",
-                    highlight = false,
-                    modifier = Modifier.weight(1f),
-                )
-                StatMetricColumn(
-                    value = formatTimeSaved(blockedCount),
-                    label = "Est. time saved",
-                    highlight = false,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatMetricColumn(
-    value: String,
-    label: String,
-    highlight: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-private fun formatDataSaved(blockedCount: Int): String {
-    val kb = blockedCount * 48L
-    return when {
-        kb < 1024 -> "${kb} KB"
-        kb < 1024 * 1024 -> String.format("%.1f MB", kb / 1024f)
-        else -> String.format("%.2f GB", kb / (1024f * 1024f))
-    }
-}
-
-private fun formatTimeSaved(blockedCount: Int): String {
-    val secs = (blockedCount * 50L) / 1000L
-    return when {
-        secs < 60 -> "${secs}s"
-        secs < 3600 -> "${secs / 60}m"
-        else -> "${secs / 3600}h"
-    }
-}
-
-/** 1-tap tonal icon-pill row for jumping straight to browser library screens. */
-@Composable
-private fun QuickActionsRow(
-    onOpenBookmarks: () -> Unit,
-    onOpenHistory: () -> Unit,
-    onOpenDownloads: () -> Unit,
-    onOpenSettings: () -> Unit,
-    isTablet: Boolean,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = 640.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 8.dp),
-    ) {
-        QuickActionPill(
-            icon = Icons.Filled.Bookmark,
-            label = "Bookmarks",
-            onClick = onOpenBookmarks,
-            modifier = Modifier.weight(1f),
-        )
-        QuickActionPill(
-            icon = Icons.Filled.History,
-            label = "History",
-            onClick = onOpenHistory,
-            modifier = Modifier.weight(1f),
-        )
-        QuickActionPill(
-            icon = Icons.Filled.Download,
-            label = "Downloads",
-            onClick = onOpenDownloads,
-            modifier = Modifier.weight(1f),
-        )
-        QuickActionPill(
-            icon = Icons.Filled.Settings,
-            label = "Settings",
-            onClick = onOpenSettings,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun QuickActionPill(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-/** A single top-site tile: letter avatar in a rounded square, host beneath. */
 @Composable
 private fun SiteTile(site: TopSite, onClick: () -> Unit) {
     val host = remember(site.url) { UrlUtils.displayHost(site.url).removePrefix("www.") }
     val letter = remember(host) { host.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() ?: '#' }
-    val avatarColor = remember(host) { avatarColorFor(host) }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(8.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(56.dp)
-                .background(avatarColor, RoundedCornerShape(16.dp)),
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.size(56.dp),
         ) {
-            Text(
-                text = letter.toString(),
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = letter.toString(),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -513,41 +279,15 @@ private fun SiteTile(site: TopSite, onClick: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
 
-// Calm, slightly muted avatar hues — readable with white lettering in both themes.
-private val AvatarPalette = listOf(
-    Color(0xFFB45309), // ember
-    Color(0xFF4A6FA5), // dusty blue
-    Color(0xFF5B8C5A), // moss
-    Color(0xFF8E6BAF), // plum
-    Color(0xFFC2607F), // rose
-    Color(0xFF3E7C7B), // teal
-    Color(0xFF6D5B4B), // umber
-    Color(0xFF546E7A), // slate
-)
-
-/** Deterministic avatar color for a host (stable across launches and themes). */
-private fun avatarColorFor(host: String): Color {
-    val h = host.hashCode()
-    return AvatarPalette[((h % AvatarPalette.size) + AvatarPalette.size) % AvatarPalette.size]
-}
-
-/**
- * Bookmarks (newest first) + frequently-seen history (repeat visits rank higher,
- * ties broken by most recent visit), deduped by URL, capped at [TopSitesLimit].
- * Every JNI read is wrapped in runCatching: a failure yields an empty list.
- */
 private fun loadTopSites(): List<TopSite> {
     val seen = mutableSetOf<String>()
     val out = mutableListOf<TopSite>()
 
-    // Bookmarks first — an explicit save outranks mere traffic.
     runCatching {
         val json = runCatching { FlintCore.nativeGetBookmarks() }.getOrDefault("[]")
         val arr = JSONArray(json)
@@ -559,7 +299,6 @@ private fun loadTopSites(): List<TopSite> {
         }
     }
 
-    // Then history, ranked by visit count (repeats ≈ frequent) with recency as tiebreak.
     runCatching {
         val json = runCatching { FlintCore.nativeSearchHistory("", 40) }.getOrDefault("[]")
         val arr = JSONArray(json)

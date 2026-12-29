@@ -240,24 +240,21 @@ private fun TabCard(
     val avatarLetter = remember(host, tab.isBlank) {
         if (tab.isBlank) 'F' else host.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() ?: '#'
     }
-    val avatarColor = remember(host, tab.isBlank) {
-        if (tab.isBlank) Color(0xFF4A6FA5) else tabAvatarColorFor(host)
-    }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         border = if (isActive) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.onSurface)
         } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         },
         modifier = Modifier
             .fillMaxWidth()
             .height(if (isTablet) 168.dp else 152.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onSelect),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -267,8 +264,8 @@ private fun TabCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        if (isActive) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        if (isActive) MaterialTheme.colorScheme.surfaceContainerHigh
+                        else MaterialTheme.colorScheme.surfaceContainer,
                     )
                     .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             ) {
@@ -285,13 +282,13 @@ private fun TabCard(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(22.dp)
-                            .background(avatarColor, CircleShape),
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(6.dp)),
                     ) {
                         Text(
                             text = avatarLetter.toString(),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }

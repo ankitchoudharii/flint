@@ -19,10 +19,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +57,16 @@ fun BookmarksScreen(
     onBack: () -> Unit,
 ) {
     var bookmarks by remember { mutableStateOf<List<Bookmark>>(emptyList()) }
+    var query by remember { mutableStateOf("") }
     var reloadToken by remember { mutableStateOf(0) }
+
+    val filtered = remember(bookmarks, query) {
+        val q = query.trim()
+        if (q.isEmpty()) bookmarks
+        else bookmarks.filter {
+            it.title.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
+        }
+    }
 
     LaunchedEffect(reloadToken) {
         bookmarks = withContext(Dispatchers.IO) { loadBookmarks() }
@@ -82,6 +94,25 @@ fun BookmarksScreen(
             )
         }
 
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier
+                .widthIn(max = TabletContentMaxWidth)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            singleLine = true,
+            placeholder = { Text("Filter bookmarks") },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Filled.Clear, contentDescription = "Clear")
+                    }
+                }
+            },
+        )
+
         if (bookmarks.isEmpty()) {
             Box(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -102,7 +133,7 @@ fun BookmarksScreen(
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + navBottom),
             ) {
-                items(bookmarks, key = { it.url }) { bookmark ->
+                items(filtered, key = { it.url }) { bookmark ->
                     BookmarkRow(
                         bookmark = bookmark,
                         onOpen = { onOpen(bookmark.url) },

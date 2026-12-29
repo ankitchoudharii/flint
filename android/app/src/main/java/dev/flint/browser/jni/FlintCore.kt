@@ -58,6 +58,7 @@ object FlintCore {
 
     /** Starts a download; returns a task id, or -1 on failure. */
     @JvmStatic external fun nativeDownloadStart(url: String, fileName: String): Long
+    @JvmStatic external fun nativeDownloadStartWithCookie(url: String, fileName: String, cookie: String): Long
 
     @JvmStatic external fun nativeDownloadPause(id: Long)
     @JvmStatic external fun nativeDownloadResume(id: Long)

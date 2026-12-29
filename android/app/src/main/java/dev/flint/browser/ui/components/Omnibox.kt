@@ -162,22 +162,17 @@ fun Omnibox(
     ) {
         val isHttps = activeUrl.startsWith("https://", ignoreCase = true)
         Surface(
-            shape = RoundedCornerShape(50),
-            color = if (isPrivate) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-            else MaterialTheme.colorScheme.surfaceContainerHighest,
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(
-                width = if (focused) 1.5.dp else 1.dp,
-                color = when {
-                    focused && isPrivate -> MaterialTheme.colorScheme.secondary
-                    focused -> MaterialTheme.colorScheme.primary
-                    isPrivate -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
-                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                },
+                width = if (focused) 1.dp else 0.5.dp,
+                color = if (focused) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
             ),
-            tonalElevation = if (focused) 2.dp else 0.dp,
+            tonalElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp),
+                .height(40.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -207,7 +202,6 @@ fun Omnibox(
                             else -> "Connection not secure"
                         },
                         tint = when {
-                            isPrivate -> MaterialTheme.colorScheme.secondary
                             isBlank || focused -> MaterialTheme.colorScheme.onSurfaceVariant
                             isHttps -> MaterialTheme.colorScheme.onSurfaceVariant
                             else -> MaterialTheme.colorScheme.error

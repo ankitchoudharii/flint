@@ -113,11 +113,23 @@ impl DownloaderRegistry {
     /// directory. Returns the task id immediately; poll
     /// [`progress`](Self::progress) / [`state`](Self::state).
     pub fn start(&self, url: &str, file_name: &str) -> crate::Result<u64> {
+        self.start_with_cookie(url, file_name, None)
+    }
+
+    pub fn start_with_cookie(
+        &self,
+        url: &str,
+        file_name: &str,
+        cookie_header: Option<&str>,
+    ) -> crate::Result<u64> {
         // Validate before creating the task, so a bad URL never leaves a
         // phantom entry behind.
         let parsed = url::Url::parse(url).context("invalid download URL")?;
         if !matches!(parsed.scheme(), "http" | "https") {
             bail!("unsupported URL scheme: {}", parsed.scheme());
+        }
+        if let Some(cookie) = cookie_header.filter(|c| !c.trim().is_empty()) {
+            self.cookies.seed_header(&parsed, cookie);
         }
         let client = net::build_client()?;
 
