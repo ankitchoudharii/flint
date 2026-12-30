@@ -59,19 +59,21 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -147,6 +149,16 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
     val contextMenuTarget by viewModel.contextMenuTarget.collectAsStateWithLifecycle()
     val fullscreenSession by viewModel.fullscreenSession.collectAsStateWithLifecycle()
     val settings by SettingsRepository.settings.collectAsStateWithLifecycle()
+    val siteZooms by SettingsRepository.siteZooms.collectAsStateWithLifecycle()
+    val activeHost = remember(state.activeUrl) {
+        runCatching { Uri.parse(state.activeUrl).host?.trim()?.lowercase() }.getOrNull().orEmpty()
+    }
+    val currentSiteZoom = if (activeHost.isNotBlank()) {
+        siteZooms[activeHost] ?: settings.textZoomPercent
+    } else {
+        settings.textZoomPercent
+    }
+    val hasCustomSiteZoom = activeHost.isNotBlank() && siteZooms.containsKey(activeHost)
     val isTablet = rememberIsTablet()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -182,6 +194,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
     }
 
     var showSettings by remember { mutableStateOf(false) }
+    var openExtensionsSettings by remember { mutableStateOf(false) }
     var showFind by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
@@ -407,11 +420,10 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             )
                             Spacer(Modifier.size(4.dp))
                             IconButton(
-                                onClick = shareCurrentPage,
-                                enabled = !state.activeIsBlank,
+                                onClick = { viewModel.newTab() },
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.Rounded.Share, contentDescription = "Share")
+                                Icon(Icons.Rounded.Add, contentDescription = "New tab")
                             }
                             IconButton(
                                 onClick = { viewModel.toggleTabs() },
@@ -428,10 +440,15 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 isBookmarked = state.isCurrentBookmarked,
                                 desktopMode = state.activeDesktopMode,
                                 darkWebContent = settings.darkWebContent,
+                                activeHost = activeHost,
+                                siteZoomPercent = currentSiteZoom,
+                                hasCustomSiteZoom = hasCustomSiteZoom,
+                                onSiteZoomChange = { pct ->
+                                    if (activeHost.isNotBlank()) viewModel.setSiteZoom(activeHost, pct)
+                                },
                                 onForward = { viewModel.goForward() },
                                 onReloadOrStop = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() },
                                 onBookmarkPage = toggleBookmark,
-                                onShare = shareCurrentPage,
                                 onNewTab = { viewModel.newTab() },
                                 onNewPrivateTab = { runWithPrivateAuth { viewModel.newPrivateTab() } },
                                 onFindInPage = { showFind = true },
@@ -442,7 +459,8 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 onOpenBookmarks = { showBookmarks = true },
                                 onOpenHistory = { showHistory = true },
                                 onOpenDownloads = { showDownloads = true },
-                                onOpenSettings = { showSettings = true },
+                                onOpenExtensions = { openExtensionsSettings = true; showSettings = true },
+                                onOpenSettings = { openExtensionsSettings = false; showSettings = true },
                             )
                         }
                     }
@@ -515,10 +533,15 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             isBookmarked = state.isCurrentBookmarked,
                             desktopMode = state.activeDesktopMode,
                             darkWebContent = settings.darkWebContent,
+                            activeHost = activeHost,
+                            siteZoomPercent = currentSiteZoom,
+                            hasCustomSiteZoom = hasCustomSiteZoom,
+                            onSiteZoomChange = { pct ->
+                                if (activeHost.isNotBlank()) viewModel.setSiteZoom(activeHost, pct)
+                            },
                             onForward = { viewModel.goForward() },
                             onReloadOrStop = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() },
                             onBookmarkPage = toggleBookmark,
-                            onShare = shareCurrentPage,
                             onNewTab = { viewModel.newTab() },
                             onNewPrivateTab = { runWithPrivateAuth { viewModel.newPrivateTab() } },
                             onFindInPage = { showFind = true },
@@ -529,7 +552,8 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             onOpenBookmarks = { showBookmarks = true },
                             onOpenHistory = { showHistory = true },
                             onOpenDownloads = { showDownloads = true },
-                            onOpenSettings = { showSettings = true },
+                            onOpenExtensions = { openExtensionsSettings = true; showSettings = true },
+                            onOpenSettings = { openExtensionsSettings = false; showSettings = true },
                         )
                         }
                     }
@@ -616,7 +640,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                         onOpenBookmarks = { showBookmarks = true },
                         onOpenHistory = { showHistory = true },
                         onOpenDownloads = { showDownloads = true },
-                        onOpenSettings = { showSettings = true },
+                        onOpenSettings = { openExtensionsSettings = false; showSettings = true },
                         refreshTrigger = bookmarksVersion,
                     )
                 } else {
@@ -749,10 +773,15 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                     isBookmarked = state.isCurrentBookmarked,
                                     desktopMode = state.activeDesktopMode,
                                     darkWebContent = settings.darkWebContent,
+                                    activeHost = activeHost,
+                                    siteZoomPercent = currentSiteZoom,
+                                    hasCustomSiteZoom = hasCustomSiteZoom,
+                                    onSiteZoomChange = { pct ->
+                                        if (activeHost.isNotBlank()) viewModel.setSiteZoom(activeHost, pct)
+                                    },
                                     onForward = { viewModel.goForward() },
                                     onReloadOrStop = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() },
                                     onBookmarkPage = toggleBookmark,
-                                    onShare = shareCurrentPage,
                                     onNewTab = { viewModel.newTab() },
                                     onNewPrivateTab = { runWithPrivateAuth { viewModel.newPrivateTab() } },
                                     onFindInPage = { showFind = true },
@@ -763,7 +792,8 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                     onOpenBookmarks = { showBookmarks = true },
                                     onOpenHistory = { showHistory = true },
                                     onOpenDownloads = { showDownloads = true },
-                                    onOpenSettings = { showSettings = true },
+                                    onOpenExtensions = { openExtensionsSettings = true; showSettings = true },
+                                    onOpenSettings = { openExtensionsSettings = false; showSettings = true },
                                 )
                             }
                         }
@@ -1036,7 +1066,10 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
         }
 
         AnimatedVisibility(visible = showSettings, enter = layerEnter, exit = layerExit) {
-            SettingsScreen(onBack = { showSettings = false })
+            SettingsScreen(
+                openExtensions = openExtensionsSettings,
+                onBack = { showSettings = false },
+            )
         }
     }
 }
@@ -1051,10 +1084,13 @@ private fun BrowserOverflowMenu(
     isBookmarked: Boolean,
     desktopMode: Boolean,
     darkWebContent: Boolean,
+    activeHost: String,
+    siteZoomPercent: Int,
+    hasCustomSiteZoom: Boolean,
+    onSiteZoomChange: (Int?) -> Unit,
     onForward: () -> Unit,
     onReloadOrStop: () -> Unit,
     onBookmarkPage: () -> Unit,
-    onShare: () -> Unit,
     onNewTab: () -> Unit,
     onNewPrivateTab: () -> Unit,
     onFindInPage: () -> Unit,
@@ -1065,6 +1101,7 @@ private fun BrowserOverflowMenu(
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenExtensions: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     Box {
@@ -1127,11 +1164,10 @@ private fun BrowserOverflowMenu(
                     modifier = Modifier.weight(1f),
                 ) {
                     IconButton(
-                        onClick = { onExpandChange(false); onShare() },
-                        enabled = !isBlank,
+                        onClick = { onExpandChange(false); onNewTab() },
                         modifier = Modifier.fillMaxWidth().height(38.dp),
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Share", modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = "New tab", modifier = Modifier.size(19.dp))
                     }
                 }
                 Surface(
@@ -1214,7 +1250,84 @@ private fun BrowserOverflowMenu(
                 } else null,
                 onClick = { onExpandChange(false); onToggleDarkWeb() },
             )
+            if (!isBlank && activeHost.isNotBlank()) {
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ZoomIn,
+                            contentDescription = null,
+                            tint = if (hasCustomSiteZoom) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column {
+                            Text(
+                                text = "Site zoom",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = activeHost.removePrefix("www."),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        IconButton(
+                            onClick = { onSiteZoomChange((siteZoomPercent - 10).coerceAtLeast(50)) },
+                            enabled = siteZoomPercent > 50,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Zoom out", modifier = Modifier.size(18.dp))
+                        }
+                        Surface(
+                            color = if (hasCustomSiteZoom) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = hasCustomSiteZoom) { onSiteZoomChange(null) },
+                        ) {
+                            Text(
+                                text = "${siteZoomPercent}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (hasCustomSiteZoom) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { onSiteZoomChange((siteZoomPercent + 10).coerceAtMost(250)) },
+                            enabled = siteZoomPercent < 250,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Zoom in", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
             HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Extensions") },
+                leadingIcon = { Icon(Icons.Rounded.Extension, contentDescription = null) },
+                onClick = { onExpandChange(false); onOpenExtensions() },
+            )
             DropdownMenuItem(
                 text = { Text("Settings") },
                 leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },

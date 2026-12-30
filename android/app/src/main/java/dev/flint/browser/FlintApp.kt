@@ -3,6 +3,7 @@ package dev.flint.browser
 import android.app.Application
 import android.util.Log
 import dev.flint.browser.data.SettingsRepository
+import dev.flint.browser.extensions.ExtensionRepository
 import dev.flint.browser.jni.FlintCore
 import dev.flint.browser.web.DownloadCoordinator
 import java.io.File
@@ -36,6 +37,9 @@ class FlintApp : Application() {
         // fields into Rust. Must run after nativeInit so the privacy level lands.
         runCatching { SettingsRepository.init(this) }
             .onFailure { Log.e(TAG, "settings init failed", it) }
+
+        runCatching { ExtensionRepository.init(this) }
+            .onFailure { Log.e(TAG, "extensions init failed", it) }
     }
 
     override fun onTerminate() {

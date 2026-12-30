@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
@@ -92,6 +93,12 @@ private enum class SettingsCategory(
         iconTint = Color(0xFFFF9F0A),
         keywords = "downloads save ask memory saver sleep inactive tabs ram",
     ),
+    EXTENSIONS(
+        title = "Extensions",
+        icon = Icons.Rounded.Extension,
+        iconTint = Color(0xFF00C7BE),
+        keywords = "extensions chrome crx zip userscript tampermonkey scripts manifest",
+    ),
     ABOUT(
         title = "About",
         icon = Icons.Rounded.Info,
@@ -106,12 +113,19 @@ private enum class SettingsCategory(
  * - On tablets: two-pane Master-Detail layout (category rail + grouped-card detail pane).
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(
+    openExtensions: Boolean = false,
+    onBack: () -> Unit,
+) {
     BackHandler(onBack = onBack)
 
     val isTablet = rememberIsTablet()
-    var selectedCategory by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
-    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember(openExtensions) {
+        mutableStateOf(if (openExtensions) SettingsCategory.EXTENSIONS else SettingsCategory.APPEARANCE)
+    }
+    var searchQuery by remember(openExtensions) {
+        mutableStateOf(if (openExtensions && !isTablet) "extensions" else "")
+    }
 
     val matchingCategories = remember(searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -227,6 +241,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         SearchSection()
                         PrivacySection()
                         DownloadsSection()
+                        ExtensionsSection()
                         AboutSection()
                     } else {
                         RenderCategory(selectedCategory)
@@ -294,6 +309,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     SearchSection()
                     PrivacySection()
                     DownloadsSection()
+                    ExtensionsSection()
                     AboutSection()
                 }
                 Spacer(Modifier.height(32.dp))
@@ -310,6 +326,7 @@ private fun RenderCategory(category: SettingsCategory) {
         SettingsCategory.SEARCH -> SearchSection()
         SettingsCategory.PRIVACY -> PrivacySection()
         SettingsCategory.DOWNLOADS_MEMORY -> DownloadsSection()
+        SettingsCategory.EXTENSIONS -> ExtensionsSection()
         SettingsCategory.ABOUT -> AboutSection()
     }
 }

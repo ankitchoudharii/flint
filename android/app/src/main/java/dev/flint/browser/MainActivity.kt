@@ -1,6 +1,7 @@
 package dev.flint.browser
 
 import android.Manifest
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -66,10 +67,28 @@ class MainActivity : ComponentActivity() {
         viewModel.navigate(url)
     }
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForegrounded()
+    }
+
     override fun onStop() {
         super.onStop()
-        // Persist tabs so a killed process can restore them; the memory-saver ticker
-        // keeps sleeping cold tabs while we're in the background.
-        viewModel.saveSession()
+        // Persist tabs, pause active renderer, and sleep inactive tabs to free RAM.
+        viewModel.onAppBackgrounded()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> {
+                viewModel.trimMemory(aggressive = true)
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                viewModel.trimMemory(aggressive = false)
+            }
+        }
     }
 }

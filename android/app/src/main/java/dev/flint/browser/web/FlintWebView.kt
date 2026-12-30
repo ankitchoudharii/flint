@@ -23,6 +23,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.flint.browser.data.FlintSettings
 import dev.flint.browser.data.SettingsRepository
+import dev.flint.browser.extensions.FlintExtensionInjector
+import dev.flint.browser.extensions.RunAt
 import dev.flint.browser.jni.FlintCore
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -119,10 +121,11 @@ class FlintWebView(
                 view: WebView,
                 request: WebResourceRequest,
             ): WebResourceResponse? {
-                val url = request.url.toString()
-                if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) {
+                val scheme = request.url.scheme ?: return null
+                if (!scheme.equals("http", ignoreCase = true) && !scheme.equals("https", ignoreCase = true)) {
                     return null // data:, about:, blob: … — not our concern
                 }
+                val url = request.url.toString()
                 val type = resourceTypeFor(request)
                 val pageDomain = siteShieldDomain.orEmpty()
                 val blocked = runCatching {
@@ -133,14 +136,21 @@ class FlintWebView(
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 if (url != null && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
-                    siteShieldDomain = runCatching { Uri.parse(url).host }.getOrNull()
+                    val host = runCatching { Uri.parse(url).host }.getOrNull()
+                    if (host != siteShieldDomain) {
+                        siteShieldDomain = host
+                        applySiteZoom()
+                    }
                 }
                 listener?.onPageStarted(url)
                 if (favicon != null) listener?.onFavicon(favicon)
+                FlintExtensionInjector.inject(view, url, RunAt.DOCUMENT_START)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 pendingFallbackUrl = null
+                FlintExtensionInjector.inject(view, url, RunAt.DOCUMENT_END)
+                FlintExtensionInjector.inject(view, url, RunAt.DOCUMENT_IDLE)
                 listener?.onPageFinished(url)
             }
 
@@ -284,12 +294,12 @@ class FlintWebView(
     }
 
     private fun configure() {
-        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         val appSettings = SettingsRepository.settings.value
         mobileUserAgent = settings.userAgentString.orEmpty()
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
+            databaseEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
             mediaPlaybackRequiresUserGesture = false
@@ -298,13 +308,17 @@ class FlintWebView(
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
+            offscreenPreRaster = true
             cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             allowContentAccess = false
             allowFileAccess = false
         }
         isVerticalScrollBarEnabled = true
+        isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, true)
+        addJavascriptInterface(FlintExtensionInjector.JsBridge(), FlintExtensionInjector.BRIDGE_NAME)
 
         CookieManager.getInstance().setAcceptCookie(true)
         applySettings(appSettings)
@@ -312,12 +326,33 @@ class FlintWebView(
 
     /** Apply live-changeable settings (zoom, dark content, 3rd-party cookies) to this WebView. */
     fun applySettings(appSettings: FlintSettings) {
-        settings.textZoom = appSettings.textZoomPercent
+        setBackgroundColor(
+            if (appSettings.darkWebContent) android.graphics.Color.rgb(18, 18, 18)
+            else android.graphics.Color.WHITE,
+        )
+        settings.textZoom = SettingsRepository.effectiveZoomFor(siteShieldDomain)
         settings.isAlgorithmicDarkeningAllowed = appSettings.darkWebContent
         CookieManager.getInstance().setAcceptThirdPartyCookies(
             this@FlintWebView,
             !appSettings.blockThirdPartyCookies,
         )
+    }
+
+    /** Re-apply the effective zoom (per-site override or global default) immediately. */
+    fun applySiteZoom() {
+        settings.textZoom = SettingsRepository.effectiveZoomFor(siteShieldDomain)
+    }
+
+    /**
+     * Adjust renderer priority and offscreen pre-rastering when a tab becomes active/inactive
+     * so background tabs consume less CPU, GPU tile memory, and RAM.
+     */
+    fun setActiveState(active: Boolean) {
+        setRendererPriorityPolicy(
+            if (active) RENDERER_PRIORITY_IMPORTANT else RENDERER_PRIORITY_WAIVED,
+            true,
+        )
+        settings.offscreenPreRaster = active
     }
 
     /**
@@ -347,6 +382,7 @@ class FlintWebView(
         }
 
         siteShieldDomain = runCatching { Uri.parse(url).host }.getOrNull()
+        applySiteZoom()
         loadUrl(url, buildHeaders(url))
     }
 
@@ -385,21 +421,24 @@ class FlintWebView(
         return headers
     }
 
-    /** Map a request to the engine's `ResourceType` JNI codes. */
+    /** Map a request to the engine's `ResourceType` JNI codes without allocating. */
     private fun resourceTypeFor(request: WebResourceRequest): Int {
         if (request.isForMainFrame) return 0
-        val path = request.url.path.orEmpty().lowercase()
+        val path = request.url.path ?: return 7
+        val dot = path.lastIndexOf('.')
+        if (dot < 0 || dot >= path.length - 1) return 7
+        val ext = path.substring(dot + 1)
         return when {
-            path.endsWith(".js") || path.endsWith(".mjs") -> 1
-            path.endsWith(".css") -> 3
-            path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg") ||
-                path.endsWith(".gif") || path.endsWith(".webp") || path.endsWith(".svg") ||
-                path.endsWith(".bmp") || path.endsWith(".ico") || path.endsWith(".avif") -> 2
-            path.endsWith(".woff") || path.endsWith(".woff2") || path.endsWith(".ttf") ||
-                path.endsWith(".otf") || path.endsWith(".eot") -> 4
-            path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mp3") ||
-                path.endsWith(".ogg") || path.endsWith(".wav") || path.endsWith(".m4a") ||
-                path.endsWith(".mov") || path.endsWith(".mkv") -> 5
+            ext.equals("js", true) || ext.equals("mjs", true) -> 1
+            ext.equals("css", true) -> 3
+            ext.equals("png", true) || ext.equals("jpg", true) || ext.equals("jpeg", true) ||
+                ext.equals("gif", true) || ext.equals("webp", true) || ext.equals("svg", true) ||
+                ext.equals("bmp", true) || ext.equals("ico", true) || ext.equals("avif", true) -> 2
+            ext.equals("woff", true) || ext.equals("woff2", true) || ext.equals("ttf", true) ||
+                ext.equals("otf", true) || ext.equals("eot", true) -> 4
+            ext.equals("mp4", true) || ext.equals("webm", true) || ext.equals("mp3", true) ||
+                ext.equals("ogg", true) || ext.equals("wav", true) || ext.equals("m4a", true) ||
+                ext.equals("mov", true) || ext.equals("mkv", true) -> 5
             else -> 7
         }
     }
@@ -409,10 +448,11 @@ class FlintWebView(
         WebResourceResponse(
             "application/octet-stream",
             "utf-8",
-            ByteArrayInputStream(ByteArray(0)),
+            ByteArrayInputStream(EMPTY_BYTES),
         )
 
     companion object {
+        private val EMPTY_BYTES = ByteArray(0)
         private val HTTP_SCHEME_RE = Regex("^http://", RegexOption.IGNORE_CASE)
         const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"

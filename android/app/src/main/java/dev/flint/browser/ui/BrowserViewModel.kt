@@ -10,6 +10,7 @@ import android.webkit.WebChromeClient
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import dev.flint.browser.data.FlintSettings
+import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.jni.FlintCore
 import dev.flint.browser.web.TabManager
 import dev.flint.browser.web.TabUiEvents
@@ -235,6 +236,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleTabs() { _uiState.value = _uiState.value.copy(showTabs = !_uiState.value.showTabs) }
     fun hideTabs() { _uiState.value = _uiState.value.copy(showTabs = false) }
     fun saveSession() = tabManager.saveSession()
+    fun onAppBackgrounded() = tabManager.onAppBackgrounded()
+    fun onAppForegrounded() = tabManager.onAppForegrounded()
+    fun trimMemory(aggressive: Boolean) = tabManager.trimMemory(aggressive)
+
+    fun setSiteZoom(host: String, percent: Int?) {
+        SettingsRepository.setSiteZoom(host, percent)
+        tabManager.applySiteZoomToMatchingTabs(host)
+    }
 
     fun resolveSslChallenge(proceed: Boolean) {
         val challenge = _sslChallenge.value ?: return

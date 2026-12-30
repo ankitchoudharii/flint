@@ -61,18 +61,64 @@ data class FlintSettings(
 object SettingsRepository {
 
     private const val PREFS_NAME = "flint_settings"
+    private const val SITE_ZOOM_PREFS = "flint_site_zoom"
 
     private var prefs: SharedPreferences? = null
+    private var zoomPrefs: SharedPreferences? = null
 
     private val _settings = MutableStateFlow(FlintSettings())
     val settings: StateFlow<FlintSettings> = _settings.asStateFlow()
 
+    private val _siteZooms = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val siteZooms: StateFlow<Map<String, Int>> = _siteZooms.asStateFlow()
+
     fun init(context: Context) {
-        val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext
+        val p = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = p
+        val zp = appCtx.getSharedPreferences(SITE_ZOOM_PREFS, Context.MODE_PRIVATE)
+        zoomPrefs = zp
+        _siteZooms.value = loadSiteZooms(zp)
         val loaded = load(p)
         _settings.value = loaded
         applyToEngine(loaded)
+    }
+
+    private fun normalizeHost(host: String?): String =
+        host.orEmpty().trim().lowercase()
+
+    fun getSiteZoom(host: String?): Int? {
+        val key = normalizeHost(host)
+        if (key.isEmpty()) return null
+        return _siteZooms.value[key]
+    }
+
+    fun effectiveZoomFor(host: String?): Int =
+        getSiteZoom(host) ?: _settings.value.textZoomPercent
+
+    fun setSiteZoom(host: String?, percent: Int?) {
+        val key = normalizeHost(host)
+        if (key.isEmpty()) return
+        val clamped = percent?.coerceIn(50, 250)
+        _siteZooms.update { current ->
+            val next = current.toMutableMap()
+            if (clamped == null) {
+                next.remove(key)
+                zoomPrefs?.edit()?.remove(key)?.apply()
+            } else {
+                next[key] = clamped
+                zoomPrefs?.edit()?.putInt(key, clamped)?.apply()
+            }
+            next
+        }
+    }
+
+    private fun loadSiteZooms(zp: SharedPreferences): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        for ((k, v) in zp.all) {
+            if (v is Int) out[k] = v.coerceIn(50, 250)
+        }
+        return out
     }
 
     /** The single write path: transform, persist, and mirror engine-owned fields. */

@@ -14,6 +14,11 @@ import android.webkit.WebChromeClient
 import dev.flint.browser.data.FlintSettings
 import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.jni.FlintCore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -74,6 +79,7 @@ class TabManager(
     private var nextId = 1L
     private val memorySaver = MemorySaver(context)
     private val handler = Handler(Looper.getMainLooper())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val activeTab: Tab? get() = _tabs.firstOrNull { it.id == activeTabId }
     val activeWebView: FlintWebView? get() = activeTab?.webView
@@ -132,11 +138,20 @@ class TabManager(
 
     fun selectTab(id: Long) {
         if (activeTabId == id) return
-        activeTab?.let { it.lastUsedMs = System.currentTimeMillis() }
+        val previous = activeTab
+        previous?.let {
+            it.lastUsedMs = System.currentTimeMillis()
+            it.webView?.setActiveState(false)
+            if (!memorySaver.audioActive()) {
+                it.webView?.onPause()
+            }
+        }
         activeTabId = id
         val tab = activeTab ?: return
         tab.lastUsedMs = System.currentTimeMillis()
         wake(tab)
+        tab.webView?.onResume()
+        tab.webView?.setActiveState(true)
         emit()
     }
 
@@ -146,9 +161,11 @@ class TabManager(
         val wv = FlintWebView(context, listenerFor(tab))
         tab.webView = wv
         tab.isAsleep = false
+        wv.setActiveState(tab.id == activeTabId)
         if (tab.desktopMode) {
             wv.setDesktopMode(true, reload = false)
         }
+        enforceAwakeCap()
         return wv
     }
 
@@ -170,6 +187,7 @@ class TabManager(
     private fun sleep(tab: Tab) {
         val wv = tab.webView ?: return
         tab.scrollY = wv.scrollY
+        wv.stopLoading()
         val bundle = Bundle()
         if (wv.saveState(bundle) != null) {
             tab.savedState = bundle
@@ -177,6 +195,23 @@ class TabManager(
         wv.destroy()
         tab.webView = null
         tab.isAsleep = true
+    }
+
+    /**
+     * Cap the number of live WebView renderers in RAM by sleeping the least-recently-used
+     * non-active, non-pinned tabs whenever awake count exceeds [MAX_AWAKE_TABS].
+     */
+    private fun enforceAwakeCap() {
+        var awakeCount = _tabs.count { it.webView != null }
+        if (awakeCount <= MAX_AWAKE_TABS) return
+        val candidates = _tabs
+            .filter { it.webView != null && it.id != activeTabId && !it.pinned }
+            .sortedBy { it.lastUsedMs }
+        for (candidate in candidates) {
+            if (awakeCount <= MAX_AWAKE_TABS) break
+            sleep(candidate)
+            awakeCount--
+        }
     }
 
     private fun sleepColdTabs() {
@@ -192,11 +227,45 @@ class TabManager(
 
     /** Sleep every non-active, non-pinned tab now (e.g. when the app is backgrounded). */
     fun sleepAllInactive() {
+        var sleptAny = false
         for (tab in _tabs) {
-            if (tab.id == activeTabId || tab.pinned || tab.isBlank) continue
+            if (tab.id == activeTabId || tab.pinned || tab.isBlank || tab.webView == null) continue
             sleep(tab)
+            sleptAny = true
         }
-        emit()
+        if (sleptAny) emit()
+    }
+
+    fun onAppBackgrounded() {
+        saveSession()
+        if (!memorySaver.audioActive()) {
+            activeWebView?.onPause()
+        }
+        activeWebView?.setActiveState(false)
+        sleepAllInactive()
+    }
+
+    fun onAppForegrounded() {
+        activeWebView?.onResume()
+        activeWebView?.setActiveState(true)
+    }
+
+    fun trimMemory(aggressive: Boolean) {
+        sleepAllInactive()
+        if (aggressive) {
+            activeWebView?.clearCache(false)
+        }
+    }
+
+    fun applySiteZoomToMatchingTabs(host: String) {
+        val normalized = host.trim().lowercase()
+        if (normalized.isEmpty()) return
+        for (tab in _tabs) {
+            val wv = tab.webView ?: continue
+            if (wv.siteShieldDomain?.trim()?.lowercase() == normalized) {
+                wv.applySiteZoom()
+            }
+        }
     }
 
     fun applySettingsToAll(settings: FlintSettings) {
@@ -293,6 +362,7 @@ class TabManager(
 
     private fun listenerFor(tab: Tab) = object : FlintWebViewListener {
         override fun onProgress(progress: Int) {
+            if (tab.progress == progress) return
             tab.progress = progress
             tab.isLoading = progress < 100
             emit()
@@ -308,10 +378,13 @@ class TabManager(
         override fun onPageFinished(url: String?) {
             tab.isLoading = false
             tab.progress = 100
+            val titleSnapshot = tab.title
             url?.let {
                 tab.url = it
                 if (!tab.isPrivate) {
-                    runCatching { FlintCore.nativeAddHistory(it, tab.title) }
+                    ioScope.launch {
+                        runCatching { FlintCore.nativeAddHistory(it, titleSnapshot) }
+                    }
                 }
             }
             tab.canGoBack = tab.webView?.canGoBack() ?: false
@@ -342,7 +415,12 @@ class TabManager(
 
         override fun onFavicon(bitmap: Bitmap?) {
             if (bitmap != null) {
-                tab.favicon = bitmap
+                tab.favicon = if (bitmap.width > MAX_FAVICON_PX || bitmap.height > MAX_FAVICON_PX) {
+                    runCatching { Bitmap.createScaledBitmap(bitmap, MAX_FAVICON_PX, MAX_FAVICON_PX, true) }
+                        .getOrDefault(bitmap)
+                } else {
+                    bitmap
+                }
                 emit()
             }
         }
@@ -404,7 +482,10 @@ class TabManager(
                 },
             )
         }
-        runCatching { FlintCore.nativeSaveSession(arr.toString()) }
+        val payload = arr.toString()
+        ioScope.launch {
+            runCatching { FlintCore.nativeSaveSession(payload) }
+        }
     }
 
     fun restoreSession(): Boolean {
@@ -433,6 +514,7 @@ class TabManager(
 
     fun destroy() {
         handler.removeCallbacks(sleepTick)
+        ioScope.cancel()
         for (tab in _tabs) {
             tab.webView?.destroy()
             tab.webView = null
@@ -446,5 +528,7 @@ class TabManager(
     private companion object {
         const val TAG = "TabManager"
         const val TICK_MS = 30_000L
+        const val MAX_AWAKE_TABS = 3
+        const val MAX_FAVICON_PX = 64
     }
 }
