@@ -142,6 +142,14 @@ fn is_separator(b: u8) -> bool {
 
 // ------------------------------------------------------------------ parsing
 
+/// Party constraint for `$third-party` / `$first-party` options.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Party {
+    Any,
+    ThirdParty,
+    FirstParty,
+}
+
 /// One compiled network filter.
 pub(crate) struct Rule {
     /// Pattern after anchor stripping. For `||` rules this still contains
@@ -159,10 +167,132 @@ pub(crate) struct Rule {
     right_anchor: bool,
     /// 0 = any resource type; otherwise the allowed type bits.
     ty_mask: u16,
+    /// Excluded resource type bits (from `~script`, `~image`, etc.).
+    neg_ty_mask: u16,
+    party: Party,
+    /// Page domains where this rule applies (`$domain=a.com|b.com`). Empty = any.
+    include_domains: Vec<String>,
+    /// Page domains excluded from this rule (`$domain=~a.com`).
+    exclude_domains: Vec<String>,
     is_exception: bool,
     /// Longest literal run (>= 4 chars) of the matchable pattern part, for a
     /// cheap `contains` prefilter. Empty when there is none.
     literal: String,
+}
+
+impl Rule {
+    fn matches_context(&self, host: &str, page_host: Option<&str>, bit: u16) -> bool {
+        if self.ty_mask != 0 && self.ty_mask & bit == 0 {
+            return false;
+        }
+        if self.neg_ty_mask & bit != 0 {
+            return false;
+        }
+        match self.party {
+            Party::Any => {}
+            Party::ThirdParty => {
+                if let Some(page) = page_host {
+                    if !is_third_party(host, page) {
+                        return false;
+                    }
+                }
+            }
+            Party::FirstParty => {
+                let Some(page) = page_host else {
+                    return false;
+                };
+                if is_third_party(host, page) {
+                    return false;
+                }
+            }
+        }
+        if !self.include_domains.is_empty() {
+            let Some(page) = page_host else {
+                return false;
+            };
+            if !self.include_domains.iter().any(|d| host_matches_domain(page, d)) {
+                return false;
+            }
+        }
+        if !self.exclude_domains.is_empty() {
+            if let Some(page) = page_host {
+                if self.exclude_domains.iter().any(|d| host_matches_domain(page, d)) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+fn host_matches_domain(host: &str, domain: &str) -> bool {
+    host == domain
+        || (host.len() > domain.len()
+            && host.ends_with(domain)
+            && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
+}
+
+fn registrable_domain(host: &str) -> &str {
+    if host.starts_with('[') || host.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return host;
+    }
+    let bytes = host.as_bytes();
+    let mut dots = [0usize; 3];
+    let mut count = 0usize;
+    for (i, &b) in bytes.iter().enumerate().rev() {
+        if b == b'.' {
+            if count < 3 {
+                dots[count] = i;
+            }
+            count += 1;
+            if count == 3 {
+                break;
+            }
+        }
+    }
+    if count < 2 {
+        return host;
+    }
+    let last_two = &host[dots[1] + 1..];
+    let is_two_part_tld = matches!(
+        last_two,
+        "co.uk"
+            | "org.uk"
+            | "ac.uk"
+            | "gov.uk"
+            | "co.in"
+            | "net.in"
+            | "org.in"
+            | "firm.in"
+            | "gen.in"
+            | "ind.in"
+            | "com.au"
+            | "net.au"
+            | "org.au"
+            | "co.jp"
+            | "ne.jp"
+            | "or.jp"
+            | "com.br"
+            | "com.mx"
+            | "com.tr"
+            | "co.nz"
+            | "co.za"
+            | "com.sg"
+            | "com.hk"
+    );
+    if is_two_part_tld {
+        if count >= 3 {
+            &host[dots[2] + 1..]
+        } else {
+            host
+        }
+    } else {
+        &host[dots[1] + 1..]
+    }
+}
+
+fn is_third_party(req_host: &str, page_host: &str) -> bool {
+    registrable_domain(req_host) != registrable_domain(page_host)
 }
 
 /// Result of parsing one list line.
@@ -227,6 +357,12 @@ fn parse_line(line: &str) -> Option<Parsed> {
     let mut badfilter = false;
     let mut drop_rule = false;
     let mut ty_mask = 0u16;
+    let mut neg_ty_mask = 0u16;
+    let mut saw_type_option = false;
+    let mut saw_all_option = false;
+    let mut party = Party::Any;
+    let mut include_domains: Vec<String> = Vec::new();
+    let mut exclude_domains: Vec<String> = Vec::new();
     let (pat, opts) = match pat.split_once('$') {
         Some((p, o)) => {
             had_options = true;
@@ -241,25 +377,127 @@ fn parse_line(line: &str) -> Option<Parsed> {
                 continue;
             }
             let lower = o.to_ascii_lowercase();
+            if let Some(dom_list) = lower.strip_prefix("domain=").or_else(|| lower.strip_prefix("from=")) {
+                for raw_dom in dom_list.split('|') {
+                    let d = raw_dom.trim();
+                    if d.is_empty() {
+                        continue;
+                    }
+                    // Regex or wildcard domain specs aren't supported — drop the rule
+                    // instead of letting it turn into a global block.
+                    if d.contains('*') || d.contains('/') {
+                        drop_rule = true;
+                        break;
+                    }
+                    if let Some(ex) = d.strip_prefix('~') {
+                        let ex = ex.trim_end_matches('.');
+                        if !ex.is_empty() {
+                            exclude_domains.push(ex.to_string());
+                        }
+                    } else {
+                        let inc = d.trim_end_matches('.');
+                        if !inc.is_empty() {
+                            include_domains.push(inc.to_string());
+                        }
+                    }
+                }
+                continue;
+            }
+            if lower.starts_with("redirect=")
+                || lower.starts_with("redirect-rule=")
+                || lower.starts_with("rewrite=")
+                || lower.starts_with("removeparam=")
+                || lower.starts_with("csp=")
+                || lower.starts_with("style=")
+                || lower.starts_with("header=")
+                || lower.starts_with("replace=")
+                || lower.starts_with("uritransform=")
+                || lower.starts_with("jsonprune=")
+                || lower.starts_with("xmlprune=")
+            {
+                drop_rule = true;
+                continue;
+            }
             match lower.as_str() {
-                "script" => ty_mask |= TY_SCRIPT,
-                "image" => ty_mask |= TY_IMAGE,
-                "stylesheet" => ty_mask |= TY_STYLESHEET,
-                "font" => ty_mask |= TY_FONT,
-                "media" => ty_mask |= TY_MEDIA,
-                "xmlhttprequest" | "xhr" => ty_mask |= TY_XHR,
-                "document" | "doc" => ty_mask |= TY_DOCUMENT,
-                "other" => ty_mask |= TY_OTHER,
+                "script" => {
+                    saw_type_option = true;
+                    ty_mask |= TY_SCRIPT;
+                }
+                "image" => {
+                    saw_type_option = true;
+                    ty_mask |= TY_IMAGE;
+                }
+                "stylesheet" => {
+                    saw_type_option = true;
+                    ty_mask |= TY_STYLESHEET;
+                }
+                "font" => {
+                    saw_type_option = true;
+                    ty_mask |= TY_FONT;
+                }
+                "media" => {
+                    saw_type_option = true;
+                    ty_mask |= TY_MEDIA;
+                }
+                "xmlhttprequest" | "xhr" => {
+                    saw_type_option = true;
+                    ty_mask |= TY_XHR;
+                }
+                "document" | "doc" => {
+                    saw_type_option = true;
+                    ty_mask |= TY_DOCUMENT;
+                }
+                "other" => {
+                    saw_type_option = true;
+                    ty_mask |= TY_OTHER;
+                }
+                "~script" => neg_ty_mask |= TY_SCRIPT,
+                "~image" => neg_ty_mask |= TY_IMAGE,
+                "~stylesheet" => neg_ty_mask |= TY_STYLESHEET,
+                "~font" => neg_ty_mask |= TY_FONT,
+                "~media" => neg_ty_mask |= TY_MEDIA,
+                "~xmlhttprequest" | "~xhr" => neg_ty_mask |= TY_XHR,
+                "~document" | "~doc" => neg_ty_mask |= TY_DOCUMENT,
+                "~other" => neg_ty_mask |= TY_OTHER,
+                // Types we don't distinguish in `ResourceType`: record that a type
+                // filter was present so `$subdocument`-only or `$ping`-only rules
+                // don't fall back to `ty_mask == 0` (matching all types).
+                "subdocument" | "frame" | "object" | "object-subrequest" | "ping" | "beacon"
+                | "websocket" | "webrtc" => {
+                    saw_type_option = true;
+                }
+                "~subdocument" | "~frame" | "~object" | "~object-subrequest" | "~ping"
+                | "~beacon" | "~websocket" | "~webrtc" => {}
+                "all" => saw_all_option = true,
+                "third-party" | "3p" | "~first-party" | "~1p" => {
+                    if party == Party::FirstParty {
+                        drop_rule = true;
+                    } else {
+                        party = Party::ThirdParty;
+                    }
+                }
+                "first-party" | "1p" | "~third-party" | "~3p" => {
+                    if party == Party::ThirdParty {
+                        drop_rule = true;
+                    } else {
+                        party = Party::FirstParty;
+                    }
+                }
                 "badfilter" => badfilter = true,
-                // Options this engine cannot honour; the rule would be wrong
-                // or useless as a plain block.
-                "redirect" | "removeparam" | "style" | "csp" | "override" => drop_rule = true,
-                // `$third-party`, `$first-party`, `$match-case`, `$domain=`,
-                // `$generichide`, `$elemhide`, `$popup`, unknown options …:
-                // acknowledged, no constraint recorded.
+                // Non-network or cosmetic-only options: drop the rule so it
+                // never turns into a network block or network whitelist.
+                "redirect" | "removeparam" | "style" | "csp" | "override" | "popup"
+                | "popunder" | "elemhide" | "ehide" | "generichide" | "ghide"
+                | "specifichide" | "shide" | "inline-script" | "inline-font" => {
+                    drop_rule = true;
+                }
+                // `important`, `match-case`, unknown benign flags.
                 _ => {}
             }
         }
+    }
+    if saw_type_option && ty_mask == 0 && !saw_all_option {
+        drop_rule = true;
     }
     if drop_rule || pat.is_empty() {
         return None;
@@ -367,6 +605,10 @@ fn parse_line(line: &str) -> Option<Parsed> {
         left_anchor,
         right_anchor,
         ty_mask,
+        neg_ty_mask,
+        party,
+        include_domains,
+        exclude_domains,
         is_exception,
         literal,
     })))
@@ -726,11 +968,17 @@ impl Matcher {
     }
 
     /// The hot path: decide whether `url` (whose host is `host`, lowercased
-    /// and dot-trimmed) should be blocked for a request of type `ty`.
+    /// and dot-trimmed) should be blocked for a request of type `ty` on `page_host`.
     ///
     /// No network, no disk, no locks. Allocation-free unless the URL
     /// actually contains a rule literal (one small candidate `Vec` then).
-    pub(crate) fn decide(&self, host: &str, url: &str, ty: ResourceType) -> bool {
+    pub(crate) fn decide(
+        &self,
+        host: &str,
+        url: &str,
+        page_host: Option<&str>,
+        ty: ResourceType,
+    ) -> bool {
         let bit = type_bit(ty);
         let mut plain_hit = false;
         let mut block_matched = false;
@@ -750,7 +998,7 @@ impl Matcher {
             if let Some(ids) = self.by_host.get(suffix) {
                 for &idx in ids {
                     let r = &self.rules[idx as usize];
-                    if r.ty_mask != 0 && r.ty_mask & bit == 0 {
+                    if !r.matches_context(host, page_host, bit) {
                         continue;
                     }
                     if !r.matches(url) {
@@ -776,16 +1024,16 @@ impl Matcher {
         // 3) All exceptions before any block verdict (whitelist wins).
         for &idx in &candidates {
             let r = &self.rules[idx as usize];
-            if r.ty_mask != 0 && r.ty_mask & bit == 0 {
+            if !r.is_exception || !r.matches_context(host, page_host, bit) {
                 continue;
             }
-            if r.is_exception && r.matches(url) {
+            if r.matches(url) {
                 return false;
             }
         }
         for &idx in &self.hostless_exceptions {
             let r = &self.rules[idx as usize];
-            if r.ty_mask != 0 && r.ty_mask & bit == 0 {
+            if !r.matches_context(host, page_host, bit) {
                 continue;
             }
             if r.matches(url) {
@@ -800,16 +1048,16 @@ impl Matcher {
         //    patterns, then the plain-domain fast hit.
         for &idx in &candidates {
             let r = &self.rules[idx as usize];
-            if r.ty_mask != 0 && r.ty_mask & bit == 0 {
+            if r.is_exception || !r.matches_context(host, page_host, bit) {
                 continue;
             }
-            if !r.is_exception && r.matches(url) {
+            if r.matches(url) {
                 return true;
             }
         }
         for &idx in &self.hostless_blocks {
             let r = &self.rules[idx as usize];
-            if r.ty_mask != 0 && r.ty_mask & bit == 0 {
+            if !r.matches_context(host, page_host, bit) {
                 continue;
             }
             if r.matches(url) {
@@ -877,7 +1125,14 @@ mod tests {
     fn blocks(m: &Matcher, url: &str, ty: ResourceType) -> bool {
         let host = http_host_slice(url).expect("host");
         let host = host.to_ascii_lowercase();
-        m.decide(&host, url, ty)
+        m.decide(&host, url, None, ty)
+    }
+
+    fn blocks_on(m: &Matcher, url: &str, page: &str, ty: ResourceType) -> bool {
+        let host = http_host_slice(url).expect("host");
+        let host = host.to_ascii_lowercase();
+        let page = page.to_ascii_lowercase();
+        m.decide(&host, url, Some(&page), ty)
     }
 
     #[test]
@@ -912,11 +1167,54 @@ mod tests {
     }
 
     #[test]
-    fn third_party_option_is_acknowledged_not_enforced() {
-        // should_block has no page origin, so $third-party rules apply
-        // everywhere; this documents the deliberate limitation.
-        let m = build("||analytics.test^$third-party\n");
+    fn third_party_and_first_party_options_are_enforced() {
+        let m = build("||analytics.test^$third-party\n||local.test^$first-party\n");
+        // Without a page origin, $third-party still matches.
         assert!(blocks(&m, "https://analytics.test/x.js", ResourceType::Script));
+        // On a first-party page (same registrable domain), $third-party does NOT block.
+        assert!(!blocks_on(&m, "https://cdn.analytics.test/x.js", "www.analytics.test", ResourceType::Script));
+        // On a different site, $third-party DOES block.
+        assert!(blocks_on(&m, "https://cdn.analytics.test/x.js", "www.zomato.com", ResourceType::Script));
+        // $first-party only blocks on same-site pages.
+        assert!(blocks_on(&m, "https://api.local.test/x.js", "www.local.test", ResourceType::Script));
+        assert!(!blocks_on(&m, "https://api.local.test/x.js", "www.zomato.com", ResourceType::Script));
+    }
+
+    #[test]
+    fn domain_option_scopes_rules_to_matching_pages() {
+        let m = build(
+            "||cloudfront.net^$third-party,domain=badsite.com|other.co.in\n\
+             ||tracker.test^$domain=~trusted.com\n\
+             /*.css$domain=badsite.com\n",
+        );
+        // On zomato.com, cloudfront.net and *.css are NOT blocked!
+        assert!(!blocks_on(&m, "https://d123.cloudfront.net/app.css", "www.zomato.com", ResourceType::Stylesheet));
+        assert!(!blocks_on(&m, "https://b.zmtcdn.com/main.css", "www.zomato.com", ResourceType::Stylesheet));
+        // On badsite.com and sub.other.co.in, they ARE blocked.
+        assert!(blocks_on(&m, "https://d123.cloudfront.net/app.js", "www.badsite.com", ResourceType::Script));
+        assert!(blocks_on(&m, "https://d123.cloudfront.net/app.js", "sub.other.co.in", ResourceType::Script));
+        assert!(blocks_on(&m, "https://example.com/main.css", "badsite.com", ResourceType::Stylesheet));
+        // Domain exclusion (~trusted.com).
+        assert!(!blocks_on(&m, "https://tracker.test/t.js", "app.trusted.com", ResourceType::Script));
+        assert!(blocks_on(&m, "https://tracker.test/t.js", "www.zomato.com", ResourceType::Script));
+    }
+
+    #[test]
+    fn unsupported_and_negated_options_do_not_overblock() {
+        let m = build(
+            "||cdn.test^$popup\n\
+             ||assets.test^$subdocument\n\
+             ||script.test^$script,redirect=noopjs\n\
+             ||nostyle.test^$~stylesheet,~image\n",
+        );
+        // $popup, $subdocument-only, and $redirect=... are dropped.
+        assert!(!blocks_on(&m, "https://cdn.test/app.css", "www.zomato.com", ResourceType::Stylesheet));
+        assert!(!blocks_on(&m, "https://assets.test/app.js", "www.zomato.com", ResourceType::Script));
+        assert!(!blocks_on(&m, "https://script.test/app.js", "www.zomato.com", ResourceType::Script));
+        // Negated types exclude stylesheet and image, but still block script.
+        assert!(!blocks_on(&m, "https://nostyle.test/a.css", "www.zomato.com", ResourceType::Stylesheet));
+        assert!(!blocks_on(&m, "https://nostyle.test/a.png", "www.zomato.com", ResourceType::Image));
+        assert!(blocks_on(&m, "https://nostyle.test/a.js", "www.zomato.com", ResourceType::Script));
     }
 
     #[test]
@@ -1033,7 +1331,7 @@ mod tests {
         for i in 0..100_000u32 {
             let host = format!("host{}.tracker{}.net", i, i % 97);
             let url = format!("http://{host}/x.js");
-            if m.decide(&host, &url, ResourceType::Script) {
+            if m.decide(&host, &url, None, ResourceType::Script) {
                 blocked += 1;
             }
         }
@@ -1047,7 +1345,7 @@ mod tests {
         for i in 0..100_000u32 {
             let host = format!("clean{}.site", i % 1000);
             let url = format!("https://{host}/page");
-            if m.decide(&host, &url, ResourceType::Script) {
+            if m.decide(&host, &url, None, ResourceType::Script) {
                 clean_blocked += 1;
             }
         }

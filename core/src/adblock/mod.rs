@@ -158,10 +158,11 @@ impl AdblockEngine {
             return false;
         };
 
+        let page = page_domain.map(normalize_site).filter(|s| !s.is_empty());
         {
             let shields = self.site_shields.read();
-            if let Some(page) = page_domain.map(normalize_site).filter(|s| !s.is_empty()) {
-                if let Some(enabled) = best_shield(&shields, &page) {
+            if let Some(ref p) = page {
+                if let Some(enabled) = best_shield(&shields, p) {
                     if !enabled {
                         return false;
                     }
@@ -175,7 +176,7 @@ impl AdblockEngine {
         }
 
         let matcher = self.shared.matcher.read();
-        let blocked = matcher.decide(&host, url, ty);
+        let blocked = matcher.decide(&host, url, page.as_deref(), ty);
         if blocked {
             self.blocked.fetch_add(1, Ordering::Relaxed);
         }

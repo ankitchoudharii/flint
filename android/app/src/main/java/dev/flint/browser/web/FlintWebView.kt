@@ -67,6 +67,7 @@ class FlintWebView(
     /** Original http:// URL kept while we attempt its https:// upgrade. */
     private var pendingFallbackUrl: String? = null
 
+    @Volatile
     var siteShieldDomain: String? = null
         private set
 
