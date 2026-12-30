@@ -352,6 +352,14 @@ fn parse_line(line: &str) -> Option<Parsed> {
         return None;
     }
 
+    // Regex rules (`/regex/` or `/regex/$options`) are not supported — drop
+    // them before splitting `$` options so a `$` inside a regex (like
+    // `/$.min.js|$script,3p` or `/foo$/$script`) is never misparsed as an
+    // option separator leaving `pat = "/"`.
+    if pat.starts_with("/$") || (pat.starts_with('/') && pat.contains("$/")) {
+        return None;
+    }
+
     // Options: the first `$` starts the option list (ABP behaviour).
     let mut had_options = false;
     let mut badfilter = false;
@@ -596,6 +604,20 @@ fn parse_line(line: &str) -> Option<Parsed> {
     // pattern that is actually globbed.
     let literal_src: &str = if domain_anchor { &body[rest_start..] } else { body };
     let literal = longest_literal(literal_src);
+
+    // Drop regex rules (`/regex/` or `/regex/$options`) and overly broad
+    // hostless patterns (like bare `/` with < 3 literal non-separator chars).
+    if !domain_anchor && !left_anchor && body.starts_with('/') && body.ends_with('/') && body.len() >= 2 {
+        if body.bytes().any(|b| matches!(b, b'\\' | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'+' | b'^' | b'$')) {
+            return None;
+        }
+    }
+    if anchor_host.is_none() && index_host.is_none() {
+        let sig_chars = body.bytes().filter(|&b| b != b'*' && b != b'^' && !is_separator(b)).count();
+        if sig_chars < 3 {
+            return None;
+        }
+    }
 
     Some(Parsed::Rule(Box::new(Rule {
         body: body.to_string(),
@@ -1364,5 +1386,23 @@ mod tests {
         assert!(usable.contains("||js.test^$script"));
         assert!(usable_rules("<html>not a list</html>").is_none());
         assert!(usable_rules("short\n").is_none());
+    }
+
+    #[test]
+    fn regex_and_trivial_hostless_rules_are_dropped() {
+        let m = build(
+            "/$.min.js|$script,3p\n\
+             /^https?:\\/\\/.*\\/$/$script,3p\n\
+             /\\.(js|css)$/$script,3p\n\
+             ||doubleclick.net^\n\
+             /ads/banner.gif$image\n",
+        );
+        // Legitimate third-party CDN CSS/JS/images must never be blocked by misparsed regexes.
+        assert!(!blocks_on(&m, "https://b.zmtcdn.com/data/o2_assets/a.png", "www.zomato.com", ResourceType::Image));
+        assert!(!blocks_on(&m, "https://cdn.example.com/app.css", "www.zomato.com", ResourceType::Stylesheet));
+        assert!(!blocks_on(&m, "https://cdn.example.com/app.js", "www.zomato.com", ResourceType::Script));
+        // Real ad rules still block.
+        assert!(blocks_on(&m, "https://doubleclick.net/ad.js", "www.zomato.com", ResourceType::Script));
+        assert!(blocks_on(&m, "https://cdn.example.com/ads/banner.gif", "www.zomato.com", ResourceType::Image));
     }
 }
