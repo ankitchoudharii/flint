@@ -1,8 +1,12 @@
 package dev.flint.browser.ui
 
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,9 +25,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +39,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -49,6 +56,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FindInPage
@@ -61,6 +69,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -105,6 +114,7 @@ import dev.flint.browser.data.ToolbarPosition
 import dev.flint.browser.web.DownloadCoordinator
 import dev.flint.browser.ui.components.BookmarksBar
 import dev.flint.browser.ui.components.FindBar
+import dev.flint.browser.ui.components.MediaDownloaderPopup
 import dev.flint.browser.ui.components.NewTabPage
 import dev.flint.browser.ui.components.Omnibox
 import dev.flint.browser.ui.components.SiteShieldSheet
@@ -117,6 +127,8 @@ import dev.flint.browser.ui.screens.HistoryScreen
 import dev.flint.browser.ui.screens.ReaderScreen
 import dev.flint.browser.ui.settings.SettingsScreen
 import dev.flint.browser.ui.theme.rememberIsTablet
+import dev.flint.browser.web.DetectedMedia
+import dev.flint.browser.web.MediaSniffer
 import dev.flint.browser.web.ReaderArticle
 import dev.flint.browser.web.ReaderMode
 import dev.flint.browser.web.UrlUtils
@@ -176,15 +188,50 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
     var showDownloads by remember { mutableStateOf(false) }
     var showReader by remember { mutableStateOf(false) }
     var showShieldSheet by remember { mutableStateOf(false) }
+    var showMediaSheet by remember { mutableStateOf(false) }
+    var detectedMedia by remember { mutableStateOf<List<DetectedMedia>>(emptyList()) }
+    var privateUnlocked by remember { mutableStateOf(false) }
+    var pendingPrivateAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var readerArticle by remember { mutableStateOf<ReaderArticle?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    val deviceAuthLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            privateUnlocked = true
+            pendingPrivateAction?.invoke()
+        }
+        pendingPrivateAction = null
+    }
+
+    val runWithPrivateAuth: (() -> Unit) -> Unit = { action ->
+        if (!settings.lockPrivateTabs || privateUnlocked) {
+            action()
+        } else {
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            @Suppress("DEPRECATION")
+            val intent = if (km?.isDeviceSecure == true) {
+                km.createConfirmDeviceCredentialIntent(
+                    "Unlock Private Tabs",
+                    "Verify your identity to access private browsing",
+                )
+            } else null
+            if (intent != null) {
+                pendingPrivateAction = action
+                deviceAuthLauncher.launch(intent)
+            } else {
+                action()
+            }
+        }
+    }
 
     val useBottomToolbar = !isTablet && settings.toolbarPosition == ToolbarPosition.BOTTOM
 
     BackHandler(
         enabled = fullscreenSession != null || sslChallenge != null || contextMenuTarget != null ||
-            showShieldSheet || showSettings || showReader || showBookmarks || showHistory ||
+            showShieldSheet || showMediaSheet || showSettings || showReader || showBookmarks || showHistory ||
             showDownloads || showFind || state.showTabs || state.canGoBack,
     ) {
         when {
@@ -192,6 +239,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
             sslChallenge != null -> viewModel.resolveSslChallenge(proceed = false)
             contextMenuTarget != null -> viewModel.dismissContextMenu()
             showShieldSheet -> showShieldSheet = false
+            showMediaSheet -> showMediaSheet = false
             showSettings -> showSettings = false
             showReader -> showReader = false
             showBookmarks -> showBookmarks = false
@@ -261,6 +309,22 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                 }
             }
         }
+    }
+
+    val openMediaSniffer: () -> Unit = {
+        val wv = viewModel.tabManager.activeWebView
+        if (wv != null) {
+            scope.launch {
+                detectedMedia = MediaSniffer.extract(wv)
+                showMediaSheet = true
+            }
+        }
+    }
+
+    val toggleDarkWeb: () -> Unit = {
+        val next = !settings.darkWebContent
+        SettingsRepository.update { it.copy(darkWebContent = next) }
+        notify(if (next) "Dark web content enabled" else "Dark web content disabled")
     }
 
     val animatedProgress by animateFloatAsState(
@@ -363,15 +427,18 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 canGoForward = state.canGoForward,
                                 isBookmarked = state.isCurrentBookmarked,
                                 desktopMode = state.activeDesktopMode,
+                                darkWebContent = settings.darkWebContent,
                                 onForward = { viewModel.goForward() },
                                 onReloadOrStop = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() },
                                 onBookmarkPage = toggleBookmark,
                                 onShare = shareCurrentPage,
                                 onNewTab = { viewModel.newTab() },
-                                onNewPrivateTab = { viewModel.newPrivateTab() },
+                                onNewPrivateTab = { runWithPrivateAuth { viewModel.newPrivateTab() } },
                                 onFindInPage = { showFind = true },
                                 onReaderMode = openReaderMode,
+                                onMediaSniffer = openMediaSniffer,
                                 onToggleDesktopMode = toggleDesktop,
+                                onToggleDarkWeb = toggleDarkWeb,
                                 onOpenBookmarks = { showBookmarks = true },
                                 onOpenHistory = { showHistory = true },
                                 onOpenDownloads = { showDownloads = true },
@@ -447,15 +514,18 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             canGoForward = state.canGoForward,
                             isBookmarked = state.isCurrentBookmarked,
                             desktopMode = state.activeDesktopMode,
+                            darkWebContent = settings.darkWebContent,
                             onForward = { viewModel.goForward() },
                             onReloadOrStop = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() },
                             onBookmarkPage = toggleBookmark,
                             onShare = shareCurrentPage,
                             onNewTab = { viewModel.newTab() },
-                            onNewPrivateTab = { viewModel.newPrivateTab() },
+                            onNewPrivateTab = { runWithPrivateAuth { viewModel.newPrivateTab() } },
                             onFindInPage = { showFind = true },
                             onReaderMode = openReaderMode,
+                            onMediaSniffer = openMediaSniffer,
                             onToggleDesktopMode = toggleDesktop,
+                            onToggleDarkWeb = toggleDarkWeb,
                             onOpenBookmarks = { showBookmarks = true },
                             onOpenHistory = { showHistory = true },
                             onOpenDownloads = { showDownloads = true },
@@ -678,15 +748,18 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                     canGoForward = state.canGoForward,
                                     isBookmarked = state.isCurrentBookmarked,
                                     desktopMode = state.activeDesktopMode,
+                                    darkWebContent = settings.darkWebContent,
                                     onForward = { viewModel.goForward() },
                                     onReloadOrStop = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() },
                                     onBookmarkPage = toggleBookmark,
                                     onShare = shareCurrentPage,
                                     onNewTab = { viewModel.newTab() },
-                                    onNewPrivateTab = { viewModel.newPrivateTab() },
+                                    onNewPrivateTab = { runWithPrivateAuth { viewModel.newPrivateTab() } },
                                     onFindInPage = { showFind = true },
                                     onReaderMode = openReaderMode,
+                                    onMediaSniffer = openMediaSniffer,
                                     onToggleDesktopMode = toggleDesktop,
+                                    onToggleDarkWeb = toggleDarkWeb,
                                     onOpenBookmarks = { showBookmarks = true },
                                     onOpenHistory = { showHistory = true },
                                     onOpenDownloads = { showDownloads = true },
@@ -875,14 +948,93 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                 onBack = { showHistory = false },
             )
         }
-        AnimatedVisibility(visible = showDownloads, enter = layerEnter, exit = layerExit) {
-            DownloadsScreen(onBack = { showDownloads = false })
+        if (isTablet) {
+            AnimatedVisibility(
+                visible = showDownloads,
+                enter = fadeIn(tween(180)) + scaleIn(
+                    initialScale = 0.94f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                ),
+                exit = fadeOut(tween(150)) + scaleOut(
+                    targetScale = 0.96f,
+                    animationSpec = tween(150),
+                ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.42f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { showDownloads = false },
+                        )
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 24.dp,
+                        border = BorderStroke(
+                            0.5.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
+                        modifier = Modifier
+                            .widthIn(max = 580.dp)
+                            .fillMaxWidth(0.86f)
+                            .heightIn(min = 380.dp, max = 660.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                            ),
+                    ) {
+                        DownloadsScreen(
+                            onBack = { showDownloads = false },
+                            isPopup = true,
+                        )
+                    }
+                }
+            }
+        } else {
+            AnimatedVisibility(visible = showDownloads, enter = layerEnter, exit = layerExit) {
+                DownloadsScreen(onBack = { showDownloads = false })
+            }
         }
         AnimatedVisibility(visible = showReader && readerArticle != null, enter = layerEnter, exit = layerExit) {
             readerArticle?.let { article ->
                 ReaderScreen(article = article, onBack = { showReader = false })
             }
         }
+        AnimatedVisibility(
+            visible = showMediaSheet,
+            enter = fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.94f,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            ),
+            exit = fadeOut(tween(150)) + scaleOut(
+                targetScale = 0.96f,
+                animationSpec = tween(150),
+            ),
+        ) {
+            MediaDownloaderPopup(
+                media = detectedMedia,
+                onDownload = { item ->
+                    val name = DownloadCoordinator.fileNameFromUrl(item.url)
+                    val cookie = runCatching { CookieManager.getInstance().getCookie(item.url) }.getOrNull()
+                    DownloadCoordinator.start(item.url, name, cookie)
+                    showMediaSheet = false
+                    notify("Downloading $name")
+                },
+                onCopyUrl = { url ->
+                    clipboard.setText(AnnotatedString(url))
+                    notify("Media URL copied")
+                },
+                onDismiss = { showMediaSheet = false },
+            )
+        }
+
         AnimatedVisibility(visible = showSettings, enter = layerEnter, exit = layerExit) {
             SettingsScreen(onBack = { showSettings = false })
         }
@@ -898,6 +1050,7 @@ private fun BrowserOverflowMenu(
     canGoForward: Boolean,
     isBookmarked: Boolean,
     desktopMode: Boolean,
+    darkWebContent: Boolean,
     onForward: () -> Unit,
     onReloadOrStop: () -> Unit,
     onBookmarkPage: () -> Unit,
@@ -906,7 +1059,9 @@ private fun BrowserOverflowMenu(
     onNewPrivateTab: () -> Unit,
     onFindInPage: () -> Unit,
     onReaderMode: () -> Unit,
+    onMediaSniffer: () -> Unit,
     onToggleDesktopMode: () -> Unit,
+    onToggleDarkWeb: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
@@ -926,49 +1081,75 @@ private fun BrowserOverflowMenu(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.widthIn(min = 224.dp),
         ) {
-            // Chrome/Brave-style top horizontal action strip
+            // Chrome/Quetta-style top horizontal quick-action strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = { onExpandChange(false); onForward() },
-                    enabled = canGoForward,
-                    modifier = Modifier.size(38.dp),
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
+                    IconButton(
+                        onClick = { onExpandChange(false); onForward() },
+                        enabled = canGoForward,
+                        modifier = Modifier.fillMaxWidth().height(38.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(19.dp))
+                    }
                 }
-                IconButton(
-                    onClick = { onExpandChange(false); onBookmarkPage() },
-                    enabled = !isBlank,
-                    modifier = Modifier.size(38.dp),
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Icon(
-                        if (isBookmarked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                        contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark page",
-                        tint = if (isBookmarked) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface,
-                    )
+                    IconButton(
+                        onClick = { onExpandChange(false); onBookmarkPage() },
+                        enabled = !isBlank,
+                        modifier = Modifier.fillMaxWidth().height(38.dp),
+                    ) {
+                        Icon(
+                            if (isBookmarked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark page",
+                            tint = if (isBookmarked) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
                 }
-                IconButton(
-                    onClick = { onExpandChange(false); onShare() },
-                    enabled = !isBlank,
-                    modifier = Modifier.size(38.dp),
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = "Share")
+                    IconButton(
+                        onClick = { onExpandChange(false); onShare() },
+                        enabled = !isBlank,
+                        modifier = Modifier.fillMaxWidth().height(38.dp),
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Share", modifier = Modifier.size(19.dp))
+                    }
                 }
-                IconButton(
-                    onClick = { onExpandChange(false); onReloadOrStop() },
-                    enabled = !isBlank,
-                    modifier = Modifier.size(38.dp),
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Icon(
-                        if (isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
-                        contentDescription = if (isLoading) "Stop" else "Reload",
-                    )
+                    IconButton(
+                        onClick = { onExpandChange(false); onReloadOrStop() },
+                        enabled = !isBlank,
+                        modifier = Modifier.fillMaxWidth().height(38.dp),
+                    ) {
+                        Icon(
+                            if (isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                            contentDescription = if (isLoading) "Stop" else "Reload",
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
                 }
             }
             HorizontalDivider()
@@ -1011,6 +1192,12 @@ private fun BrowserOverflowMenu(
                 onClick = { onExpandChange(false); onReaderMode() },
             )
             DropdownMenuItem(
+                text = { Text("Media & Video") },
+                leadingIcon = { Icon(Icons.Rounded.VideoLibrary, contentDescription = null) },
+                enabled = !isBlank,
+                onClick = { onExpandChange(false); onMediaSniffer() },
+            )
+            DropdownMenuItem(
                 text = { Text("Desktop site") },
                 leadingIcon = { Icon(Icons.Rounded.DesktopWindows, contentDescription = null) },
                 trailingIcon = if (desktopMode) {
@@ -1018,6 +1205,14 @@ private fun BrowserOverflowMenu(
                 } else null,
                 enabled = !isBlank,
                 onClick = { onExpandChange(false); onToggleDesktopMode() },
+            )
+            DropdownMenuItem(
+                text = { Text("Dark web") },
+                leadingIcon = { Icon(Icons.Rounded.DarkMode, contentDescription = null) },
+                trailingIcon = if (darkWebContent) {
+                    { Icon(Icons.Rounded.Check, contentDescription = "Enabled", tint = MaterialTheme.colorScheme.primary) }
+                } else null,
+                onClick = { onExpandChange(false); onToggleDarkWeb() },
             )
             HorizontalDivider()
             DropdownMenuItem(

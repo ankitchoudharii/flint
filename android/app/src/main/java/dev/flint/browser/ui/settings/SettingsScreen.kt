@@ -2,78 +2,391 @@ package dev.flint.browser.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.flint.browser.ui.theme.TabletContentMaxWidth
+import dev.flint.browser.ui.theme.rememberIsTablet
+
+private enum class SettingsCategory(
+    val title: String,
+    val icon: ImageVector,
+    val iconTint: Color,
+    val keywords: String,
+) {
+    ALL(
+        title = "All settings",
+        icon = Icons.Rounded.Tune,
+        iconTint = Color(0xFF64748B),
+        keywords = "",
+    ),
+    APPEARANCE(
+        title = "Appearance",
+        icon = Icons.Rounded.Palette,
+        iconTint = Color(0xFF5E5CE6),
+        keywords = "theme dark light dynamic color wallpaper address bar bottom top tab strip bookmarks bar text zoom",
+    ),
+    SEARCH(
+        title = "Search",
+        icon = Icons.Rounded.Search,
+        iconTint = Color(0xFF0A84FF),
+        keywords = "search engine duckduckgo startpage brave ecosia google omnibox suggestions",
+    ),
+    PRIVACY(
+        title = "Privacy & Shield",
+        icon = Icons.Rounded.Shield,
+        iconTint = Color(0xFF30D158),
+        keywords = "privacy shield adblock ad block filter https cookies do not track dnt clear history cache",
+    ),
+    DOWNLOADS_MEMORY(
+        title = "Downloads & Memory",
+        icon = Icons.Rounded.Memory,
+        iconTint = Color(0xFFFF9F0A),
+        keywords = "downloads save ask memory saver sleep inactive tabs ram",
+    ),
+    ABOUT(
+        title = "About",
+        icon = Icons.Rounded.Info,
+        iconTint = Color(0xFFAF52DE),
+        keywords = "about version engine rust webview flint",
+    ),
+}
 
 /**
- * The full settings page, opened from the browser menu. A scrollable stack of
- * sections, each bound live to [dev.flint.browser.data.SettingsRepository]:
- * Appearance, Privacy & security, Search, Downloads, About.
+ * Modern browser Settings page:
+ * - On phones: clean grouped-card stack with live search.
+ * - On tablets: two-pane Master-Detail layout (category rail + grouped-card detail pane).
  */
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    val isTablet = rememberIsTablet()
+    var selectedCategory by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val matchingCategories = remember(searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) {
+            null
+        } else {
+            SettingsCategory.entries.filter {
+                it != SettingsCategory.ALL &&
+                    (it.title.lowercase().contains(q) || it.keywords.contains(q))
+            }
+        }
+    }
+
+    if (isTablet) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(start = 8.dp),
-            )
-        }
+            // ---- Left Master Sidebar ----
+            Column(
+                modifier = Modifier
+                    .width(280.dp)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
 
+                SettingsSearchField(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SettingsCategory.entries.forEach { category ->
+                        val active = searchQuery.isBlank() && selectedCategory == category
+                        Surface(
+                            color = if (active) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    searchQuery = ""
+                                    selectedCategory = category
+                                },
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
+                                SettingIconBadge(icon = category.icon, tint = category.iconTint)
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = category.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+
+            // ---- Right Detail Pane ----
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = TabletContentMaxWidth)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 16.dp),
+                ) {
+                    if (matchingCategories != null) {
+                        if (matchingCategories.isEmpty()) {
+                            EmptySearchState(searchQuery)
+                        } else {
+                            matchingCategories.forEach { RenderCategory(it) }
+                        }
+                    } else if (selectedCategory == SettingsCategory.ALL) {
+                        AppearanceSection()
+                        SearchSection()
+                        PrivacySection()
+                        DownloadsSection()
+                        AboutSection()
+                    } else {
+                        RenderCategory(selectedCategory)
+                    }
+                    Spacer(Modifier.height(32.dp))
+                }
+            }
+        }
+    } else {
+        // ---- Phone Single-Pane Layout ----
         Column(
             modifier = Modifier
-                .widthIn(max = TabletContentMaxWidth)
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .verticalScroll(rememberScrollState()),
+                .background(MaterialTheme.colorScheme.background),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AppearanceSection()
-            PrivacySection()
-            SearchSection()
-            DownloadsSection()
-            AboutSection()
-            Spacer(Modifier.height(32.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .background(MaterialTheme.colorScheme.surface),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+                SettingsSearchField(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                )
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .widthIn(max = TabletContentMaxWidth)
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = 8.dp),
+            ) {
+                if (matchingCategories != null) {
+                    if (matchingCategories.isEmpty()) {
+                        EmptySearchState(searchQuery)
+                    } else {
+                        matchingCategories.forEach { RenderCategory(it) }
+                    }
+                } else {
+                    AppearanceSection()
+                    SearchSection()
+                    PrivacySection()
+                    DownloadsSection()
+                    AboutSection()
+                }
+                Spacer(Modifier.height(32.dp))
+            }
         }
+    }
+}
+
+@Composable
+private fun RenderCategory(category: SettingsCategory) {
+    when (category) {
+        SettingsCategory.ALL -> {}
+        SettingsCategory.APPEARANCE -> AppearanceSection()
+        SettingsCategory.SEARCH -> SearchSection()
+        SettingsCategory.PRIVACY -> PrivacySection()
+        SettingsCategory.DOWNLOADS_MEMORY -> DownloadsSection()
+        SettingsCategory.ABOUT -> AboutSection()
+    }
+}
+
+@Composable
+private fun SettingsSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Icon(
+                Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Search settings…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Clear search",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable { onQueryChange("") },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptySearchState(query: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "No settings match \"$query\"",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Try searching for theme, adblock, search, or memory.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

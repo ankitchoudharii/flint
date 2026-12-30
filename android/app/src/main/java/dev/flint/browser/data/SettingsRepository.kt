@@ -44,6 +44,7 @@ data class FlintSettings(
     /** 0 Compact, 1 Balanced, 2 Full filter lists. */
     val adBlockTier: Int = 1,
     val sendDoNotTrack: Boolean = true,
+    val lockPrivateTabs: Boolean = false,
     // ---- Tabs & memory ----
     val memorySleepAfterMs: Long = 300_000L,
     // ---- Downloads ----
@@ -116,6 +117,7 @@ object SettingsRepository {
             blockThirdPartyCookies = p.getBoolean("blockThirdPartyCookies", d.blockThirdPartyCookies),
             adBlockTier = p.getInt("adBlockTier", d.adBlockTier).coerceIn(0, 2),
             sendDoNotTrack = p.getBoolean("sendDoNotTrack", d.sendDoNotTrack),
+            lockPrivateTabs = p.getBoolean("lockPrivateTabs", d.lockPrivateTabs),
             memorySleepAfterMs = p.getLong("memorySleepAfterMs", d.memorySleepAfterMs),
             askWhereToSave = p.getBoolean("askWhereToSave", d.askWhereToSave),
         )
@@ -138,6 +140,7 @@ object SettingsRepository {
             .putBoolean("blockThirdPartyCookies", s.blockThirdPartyCookies)
             .putInt("adBlockTier", s.adBlockTier)
             .putBoolean("sendDoNotTrack", s.sendDoNotTrack)
+            .putBoolean("lockPrivateTabs", s.lockPrivateTabs)
             .putLong("memorySleepAfterMs", s.memorySleepAfterMs)
             .putBoolean("askWhereToSave", s.askWhereToSave)
             .apply()

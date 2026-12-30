@@ -1,19 +1,26 @@
 package dev.flint.browser.ui.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,36 +33,78 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
- * Shared building blocks for Flint's settings screens.
+ * Shared building blocks for Flint's modern grouped-card settings UI.
  *
- * Every setting is a row: a title, an optional subtitle, and a trailing control
- * (switch / current value / icon). Choice settings open a dialog on tap. Keeping
- * them here means every section looks and behaves identically, and a section is
- * just a `SettingsSection { … }` of these rows bound to [dev.flint.browser.data.SettingsRepository].
+ * Each [SettingsSection] renders a tracked uppercase label above a rounded
+ * surface card containing rows with optional tinted icon badges and inset
+ * hairline dividers.
  */
 
-/** A titled group of setting rows. */
 @Composable
 fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Text(
-        text = title.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 20.dp, bottom = 6.dp),
-    )
-    Column(modifier = Modifier.fillMaxWidth(), content = content)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = title.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                letterSpacing = 0.8.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(
+                0.5.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), content = content)
+        }
+    }
 }
 
 @Composable
-fun SettingsDivider() {
+fun SettingsDivider(hasLeadingIcon: Boolean = true) {
     HorizontalDivider(
-        modifier = Modifier.padding(top = 8.dp),
-        color = MaterialTheme.colorScheme.outlineVariant,
+        modifier = Modifier.padding(start = if (hasLeadingIcon) 58.dp else 16.dp, end = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
     )
+}
+
+@Composable
+fun SettingIconBadge(
+    icon: ImageVector,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    containerColor: Color = tint.copy(alpha = 0.12f),
+) {
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(9.dp),
+        modifier = Modifier.size(32.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -64,26 +113,33 @@ private fun SettingRow(
     subtitle: String?,
     onClick: (() -> Unit)?,
     titleColor: Color,
+    icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
     trailing: (@Composable () -> Unit)?,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 28.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) {
+            SettingIconBadge(icon = icon, tint = iconTint)
+            Spacer(Modifier.width(14.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
-                title,
+                text = title,
                 style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
                 color = titleColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
-                    subtitle,
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -105,6 +161,8 @@ fun SettingToggle(
     subtitle: String?,
     checked: Boolean,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
     onChange: (Boolean) -> Unit,
 ) {
     SettingRow(
@@ -112,13 +170,14 @@ fun SettingToggle(
         subtitle = subtitle,
         onClick = if (enabled) ({ onChange(!checked) }) else null,
         titleColor = MaterialTheme.colorScheme.onSurface,
+        icon = icon,
+        iconTint = iconTint,
         trailing = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) },
     )
 }
 
 /**
  * A setting whose value is one of several options; tapping opens a radio dialog.
- * Generic over the value type so enums, strings, and ints all work.
  */
 @Composable
 fun <T> SettingChoice(
@@ -126,27 +185,41 @@ fun <T> SettingChoice(
     subtitle: String?,
     currentValue: T,
     options: List<Pair<T, String>>,
+    icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
     onSelect: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val currentLabel = options.firstOrNull { it.first == currentValue }?.second ?: currentValue.toString()
     SettingRow(
         title = title,
-        subtitle = subtitle ?: currentLabel,
+        subtitle = subtitle,
         onClick = { expanded = true },
         titleColor = MaterialTheme.colorScheme.onSurface,
+        icon = icon,
+        iconTint = iconTint,
         trailing = {
-            Text(
-                currentLabel,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = currentLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         },
     )
     if (expanded) {
         AlertDialog(
             onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(22.dp),
             title = { Text(title) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -162,7 +235,11 @@ fun <T> SettingChoice(
                                 selected = value == currentValue,
                                 onClick = { onSelect(value); expanded = false },
                             )
-                            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(start = 12.dp),
+                            )
                         }
                     }
                 }
@@ -179,24 +256,18 @@ fun SettingAction(
     subtitle: String?,
     onClick: () -> Unit,
     icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
     danger: Boolean = false,
 ) {
+    val resolvedTint = if (danger) MaterialTheme.colorScheme.error else iconTint
     SettingRow(
         title = title,
         subtitle = subtitle,
         onClick = onClick,
         titleColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        trailing = if (icon != null) {
-            {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            null
-        },
+        icon = icon,
+        iconTint = resolvedTint,
+        trailing = null,
     )
 }
 
@@ -209,24 +280,52 @@ fun SettingSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     valueLabel: (Float) -> String,
     onChange: (Float) -> Unit,
+    icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
     steps: Int = 0,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                SettingIconBadge(icon = icon, tint = iconTint)
+                Spacer(Modifier.width(14.dp))
+            }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
                 if (!subtitle.isNullOrBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-            Text(valueLabel(value), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(10.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(
+                    text = valueLabel(value),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
         }
         Slider(
             value = value,
             onValueChange = onChange,
             valueRange = valueRange,
             steps = steps,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = if (icon != null) 46.dp else 0.dp, top = 4.dp),
         )
     }
 }
