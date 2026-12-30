@@ -27,12 +27,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -108,7 +104,7 @@ fun HistoryScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(FlintIcons.Back, contentDescription = "Back")
                 }
                 Text(
                     text = "History",
@@ -136,7 +132,7 @@ fun HistoryScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Icon(
-                        Icons.Rounded.Search,
+                        FlintIcons.Search,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -164,7 +160,7 @@ fun HistoryScreen(
                     }
                     if (query.isNotEmpty()) {
                         Icon(
-                            Icons.Rounded.Close,
+                            FlintIcons.Close,
                             contentDescription = "Clear search",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
@@ -215,7 +211,7 @@ fun HistoryScreen(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            Icons.Rounded.History,
+                            FlintIcons.History,
                             contentDescription = null,
                             modifier = Modifier.size(28.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,

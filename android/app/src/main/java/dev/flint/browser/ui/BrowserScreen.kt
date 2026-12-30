@@ -48,32 +48,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.ChromeReaderMode
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DesktopWindows
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.FindInPage
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material.icons.rounded.ZoomIn
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -113,6 +88,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.flint.browser.data.SettingsRepository
 import dev.flint.browser.data.ToolbarPosition
+import dev.flint.browser.extensions.ExtensionRepository
 import dev.flint.browser.web.DownloadCoordinator
 import dev.flint.browser.ui.components.BookmarksBar
 import dev.flint.browser.ui.components.FindBar
@@ -378,14 +354,14 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 enabled = state.canGoBack,
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                                Icon(FlintIcons.Back, contentDescription = "Back")
                             }
                             IconButton(
                                 onClick = { viewModel.goForward() },
                                 enabled = state.canGoForward,
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
+                                Icon(FlintIcons.Forward, contentDescription = "Forward")
                             }
                             IconButton(
                                 onClick = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() },
@@ -393,7 +369,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 modifier = Modifier.size(38.dp),
                             ) {
                                 Icon(
-                                    if (state.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                                    if (state.isLoading) FlintIcons.Close else FlintIcons.Refresh,
                                     contentDescription = if (state.isLoading) "Stop" else "Reload",
                                 )
                             }
@@ -402,7 +378,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 enabled = !state.activeIsBlank,
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.Rounded.Home, contentDescription = "Home")
+                                Icon(FlintIcons.Home, contentDescription = "Home")
                             }
                             Spacer(Modifier.size(4.dp))
                             Omnibox(
@@ -423,7 +399,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 onClick = { viewModel.newTab() },
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = "New tab")
+                                Icon(FlintIcons.Add, contentDescription = "New tab")
                             }
                             IconButton(
                                 onClick = { viewModel.toggleTabs() },
@@ -500,7 +476,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                                 onClick = { viewModel.goHome() },
                                 modifier = Modifier.size(38.dp),
                             ) {
-                                Icon(Icons.Rounded.Home, contentDescription = "Home")
+                                Icon(FlintIcons.Home, contentDescription = "Home")
                             }
                         }
                         Omnibox(
@@ -619,6 +595,82 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             .fillMaxWidth()
                             .height(2.5.dp),
                     )
+                }
+            }
+
+            // ---- Chrome Web Store 1-tap install banner --------------------
+            val chromeStoreId = remember(state.activeUrl, state.activeIsBlank) {
+                if (state.activeIsBlank) null else ExtensionRepository.extractChromeStoreId(state.activeUrl)
+            }
+            val installedExtensions by ExtensionRepository.extensions.collectAsStateWithLifecycle()
+            val isStoreExtInstalled = remember(chromeStoreId, installedExtensions) {
+                chromeStoreId != null && installedExtensions.any { it.storeId.equals(chromeStoreId, ignoreCase = true) }
+            }
+            var installingStoreExt by remember { mutableStateOf(false) }
+
+            AnimatedVisibility(
+                visible = chromeStoreId != null && !state.showTabs,
+                enter = expandVertically(tween(180)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(150)) + fadeOut(tween(150)),
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = FlintIcons.Extension,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = if (isStoreExtInstalled) "Extension installed in Flint" else "Chrome Web Store extension",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        androidx.compose.material3.Button(
+                            onClick = {
+                                val id = chromeStoreId ?: return@Button
+                                if (installingStoreExt) return@Button
+                                installingStoreExt = true
+                                scope.launch {
+                                    val res = ExtensionRepository.installFromChromeWebStore(id)
+                                    installingStoreExt = false
+                                    val msg = res.fold(
+                                        onSuccess = { ext ->
+                                            if (ext.contentScripts.isEmpty()) {
+                                                "Installed \"${ext.name}\" (0 content rules — popup/background-only)"
+                                            } else {
+                                                "Installed \"${ext.name}\" (${ext.contentScripts.size} rule(s))"
+                                            }
+                                        },
+                                        onFailure = { err ->
+                                            err.message ?: "Failed to install extension"
+                                        },
+                                    )
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(msg)
+                                }
+                            },
+                            enabled = !installingStoreExt,
+                        ) {
+                            Text(
+                                when {
+                                    installingStoreExt -> "Installing..."
+                                    isStoreExtInstalled -> "Reinstall"
+                                    else -> "Add to Flint"
+                                },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -805,25 +857,25 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                             horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
                             IconButton(onClick = { viewModel.goBack() }, enabled = state.canGoBack) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                                Icon(FlintIcons.Back, contentDescription = "Back")
                             }
                             IconButton(onClick = { viewModel.goForward() }, enabled = state.canGoForward) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
+                                Icon(FlintIcons.Forward, contentDescription = "Forward")
                             }
                             IconButton(onClick = { viewModel.goHome() }, enabled = !state.activeIsBlank) {
-                                Icon(Icons.Rounded.Home, contentDescription = "Home")
+                                Icon(FlintIcons.Home, contentDescription = "Home")
                             }
                             IconButton(
                                 onClick = { if (state.isLoading) viewModel.stopLoading() else viewModel.reload() },
                                 enabled = !state.activeIsBlank,
                             ) {
                                 Icon(
-                                    if (state.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                                    if (state.isLoading) FlintIcons.Close else FlintIcons.Refresh,
                                     contentDescription = if (state.isLoading) "Stop" else "Reload",
                                 )
                             }
                             IconButton(onClick = { viewModel.newTab() }) {
-                                Icon(Icons.Rounded.Add, contentDescription = "New tab")
+                                Icon(FlintIcons.Add, contentDescription = "New tab")
                             }
                         }
                     }
@@ -866,7 +918,7 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
         sslChallenge?.let { challenge ->
             AlertDialog(
                 onDismissRequest = { viewModel.resolveSslChallenge(proceed = false) },
-                icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                icon = { Icon(FlintIcons.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                 title = { Text("Your connection is not private") },
                 text = {
                     Text("Attackers might be trying to steal your information from ${challenge.host}. Proceed only if you trust this site.")
@@ -1068,6 +1120,10 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
         AnimatedVisibility(visible = showSettings, enter = layerEnter, exit = layerExit) {
             SettingsScreen(
                 openExtensions = openExtensionsSettings,
+                onOpenUrl = { url ->
+                    showSettings = false
+                    viewModel.newTab(url)
+                },
                 onBack = { showSettings = false },
             )
         }
@@ -1109,7 +1165,7 @@ private fun BrowserOverflowMenu(
             onClick = { onExpandChange(true) },
             modifier = Modifier.size(40.dp),
         ) {
-            Icon(Icons.Rounded.MoreHoriz, contentDescription = "More options")
+            Icon(FlintIcons.MoreHoriz, contentDescription = "More options")
         }
         DropdownMenu(
             expanded = expanded,
@@ -1136,7 +1192,7 @@ private fun BrowserOverflowMenu(
                         enabled = canGoForward,
                         modifier = Modifier.fillMaxWidth().height(38.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(19.dp))
+                        Icon(FlintIcons.Forward, contentDescription = "Forward", modifier = Modifier.size(19.dp))
                     }
                 }
                 Surface(
@@ -1150,7 +1206,7 @@ private fun BrowserOverflowMenu(
                         modifier = Modifier.fillMaxWidth().height(38.dp),
                     ) {
                         Icon(
-                            if (isBookmarked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            if (isBookmarked) FlintIcons.Star else FlintIcons.StarOutline,
                             contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark page",
                             tint = if (isBookmarked) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurface,
@@ -1167,7 +1223,7 @@ private fun BrowserOverflowMenu(
                         onClick = { onExpandChange(false); onNewTab() },
                         modifier = Modifier.fillMaxWidth().height(38.dp),
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "New tab", modifier = Modifier.size(19.dp))
+                        Icon(FlintIcons.Add, contentDescription = "New tab", modifier = Modifier.size(19.dp))
                     }
                 }
                 Surface(
@@ -1181,7 +1237,7 @@ private fun BrowserOverflowMenu(
                         modifier = Modifier.fillMaxWidth().height(38.dp),
                     ) {
                         Icon(
-                            if (isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                            if (isLoading) FlintIcons.Close else FlintIcons.Refresh,
                             contentDescription = if (isLoading) "Stop" else "Reload",
                             modifier = Modifier.size(19.dp),
                         )
@@ -1191,62 +1247,62 @@ private fun BrowserOverflowMenu(
             HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("New tab") },
-                leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.Add, contentDescription = null) },
                 onClick = { onExpandChange(false); onNewTab() },
             )
             DropdownMenuItem(
                 text = { Text("New private tab") },
-                leadingIcon = { Icon(Icons.Rounded.VisibilityOff, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.VisibilityOff, contentDescription = null) },
                 onClick = { onExpandChange(false); onNewPrivateTab() },
             )
             DropdownMenuItem(
                 text = { Text("Bookmarks") },
-                leadingIcon = { Icon(Icons.Rounded.Bookmarks, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.Bookmarks, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenBookmarks() },
             )
             DropdownMenuItem(
                 text = { Text("History") },
-                leadingIcon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.History, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenHistory() },
             )
             DropdownMenuItem(
                 text = { Text("Downloads") },
-                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.Download, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenDownloads() },
             )
             HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Find in page") },
-                leadingIcon = { Icon(Icons.Rounded.FindInPage, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.FindInPage, contentDescription = null) },
                 enabled = !isBlank,
                 onClick = { onExpandChange(false); onFindInPage() },
             )
             DropdownMenuItem(
                 text = { Text("Reader mode") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ChromeReaderMode, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.ReaderMode, contentDescription = null) },
                 enabled = !isBlank,
                 onClick = { onExpandChange(false); onReaderMode() },
             )
             DropdownMenuItem(
                 text = { Text("Media & Video") },
-                leadingIcon = { Icon(Icons.Rounded.VideoLibrary, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.VideoLibrary, contentDescription = null) },
                 enabled = !isBlank,
                 onClick = { onExpandChange(false); onMediaSniffer() },
             )
             DropdownMenuItem(
                 text = { Text("Desktop site") },
-                leadingIcon = { Icon(Icons.Rounded.DesktopWindows, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.DesktopWindows, contentDescription = null) },
                 trailingIcon = if (desktopMode) {
-                    { Icon(Icons.Rounded.Check, contentDescription = "Enabled", tint = MaterialTheme.colorScheme.primary) }
+                    { Icon(FlintIcons.Check, contentDescription = "Enabled", tint = MaterialTheme.colorScheme.primary) }
                 } else null,
                 enabled = !isBlank,
                 onClick = { onExpandChange(false); onToggleDesktopMode() },
             )
             DropdownMenuItem(
                 text = { Text("Dark web") },
-                leadingIcon = { Icon(Icons.Rounded.DarkMode, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.DarkMode, contentDescription = null) },
                 trailingIcon = if (darkWebContent) {
-                    { Icon(Icons.Rounded.Check, contentDescription = "Enabled", tint = MaterialTheme.colorScheme.primary) }
+                    { Icon(FlintIcons.Check, contentDescription = "Enabled", tint = MaterialTheme.colorScheme.primary) }
                 } else null,
                 onClick = { onExpandChange(false); onToggleDarkWeb() },
             )
@@ -1265,7 +1321,7 @@ private fun BrowserOverflowMenu(
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ZoomIn,
+                            imageVector = FlintIcons.ZoomIn,
                             contentDescription = null,
                             tint = if (hasCustomSiteZoom) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1293,7 +1349,7 @@ private fun BrowserOverflowMenu(
                             enabled = siteZoomPercent > 50,
                             modifier = Modifier.size(32.dp),
                         ) {
-                            Icon(Icons.Rounded.Remove, contentDescription = "Zoom out", modifier = Modifier.size(18.dp))
+                            Icon(FlintIcons.Remove, contentDescription = "Zoom out", modifier = Modifier.size(18.dp))
                         }
                         Surface(
                             color = if (hasCustomSiteZoom) MaterialTheme.colorScheme.primaryContainer
@@ -1317,7 +1373,7 @@ private fun BrowserOverflowMenu(
                             enabled = siteZoomPercent < 250,
                             modifier = Modifier.size(32.dp),
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Zoom in", modifier = Modifier.size(18.dp))
+                            Icon(FlintIcons.Add, contentDescription = "Zoom in", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -1325,12 +1381,12 @@ private fun BrowserOverflowMenu(
             HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Extensions") },
-                leadingIcon = { Icon(Icons.Rounded.Extension, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.Extension, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenExtensions() },
             )
             DropdownMenuItem(
                 text = { Text("Settings") },
-                leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                leadingIcon = { Icon(FlintIcons.Settings, contentDescription = null) },
                 onClick = { onExpandChange(false); onOpenSettings() },
             )
         }
@@ -1354,7 +1410,7 @@ private fun PageErrorOverlay(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
-            imageVector = Icons.Rounded.Warning,
+            imageVector = FlintIcons.Warning,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(44.dp),
@@ -1395,7 +1451,7 @@ private fun BraveShieldsButton(
             .clickable(enabled = enabled, onClick = onClick),
     ) {
         Icon(
-            imageVector = Icons.Rounded.Shield,
+            imageVector = FlintIcons.Shield,
             contentDescription = if (blockedCount > 0) "Shields ($blockedCount blocked)" else "Flint Shields",
             tint = if (enabled) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),

@@ -22,12 +22,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -122,7 +118,7 @@ fun TabletTabStrip(
                         modifier = Modifier.size(28.dp),
                     ) {
                         Icon(
-                            Icons.Rounded.Add,
+                            FlintIcons.Add,
                             contentDescription = "New tab",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
@@ -177,7 +173,7 @@ private fun ChromeTabItem(
                 }
                 tab.isPrivate -> {
                     Icon(
-                        imageVector = Icons.Rounded.VisibilityOff,
+                        imageVector = FlintIcons.VisibilityOff,
                         contentDescription = "Private tab",
                         modifier = Modifier.size(13.dp),
                         tint = contentColor,
@@ -196,7 +192,7 @@ private fun ChromeTabItem(
                 }
                 !tab.isBlank -> {
                     Icon(
-                        imageVector = Icons.Rounded.Public,
+                        imageVector = FlintIcons.Public,
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -223,7 +219,7 @@ private fun ChromeTabItem(
                     .clickable(onClick = onClose),
             ) {
                 Icon(
-                    Icons.Rounded.Close,
+                    FlintIcons.Close,
                     contentDescription = "Close tab",
                     modifier = Modifier.size(13.dp),
                 )

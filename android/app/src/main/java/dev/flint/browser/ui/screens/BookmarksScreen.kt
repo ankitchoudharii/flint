@@ -27,13 +27,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -106,7 +101,7 @@ fun BookmarksScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(FlintIcons.Back, contentDescription = "Back")
                 }
                 Text(
                     text = "Bookmarks",
@@ -142,7 +137,7 @@ fun BookmarksScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Icon(
-                        Icons.Rounded.Search,
+                        FlintIcons.Search,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -169,7 +164,7 @@ fun BookmarksScreen(
                     }
                     if (query.isNotEmpty()) {
                         Icon(
-                            Icons.Rounded.Close,
+                            FlintIcons.Close,
                             contentDescription = "Clear",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
@@ -199,7 +194,7 @@ fun BookmarksScreen(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            Icons.Rounded.Bookmarks,
+                            FlintIcons.Bookmarks,
                             contentDescription = null,
                             modifier = Modifier.size(28.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -306,7 +301,7 @@ private fun BookmarkRow(
             }
             IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
                 Icon(
-                    Icons.Rounded.DeleteOutline,
+                    FlintIcons.DeleteOutline,
                     contentDescription = "Remove bookmark",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(19.dp),

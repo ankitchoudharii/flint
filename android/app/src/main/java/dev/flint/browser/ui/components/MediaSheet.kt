@@ -21,14 +21,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.HorizontalDivider
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -102,7 +96,7 @@ fun MediaDownloaderPopup(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                Icons.Rounded.VideoLibrary,
+                                FlintIcons.VideoLibrary,
                                 contentDescription = null,
                                 tint = Color(0xFFAF52DE),
                                 modifier = Modifier.size(18.dp),
@@ -122,7 +116,7 @@ fun MediaDownloaderPopup(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close")
+                        Icon(FlintIcons.Close, contentDescription = "Close")
                     }
                 }
 
@@ -139,7 +133,7 @@ fun MediaDownloaderPopup(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(
-                            Icons.Rounded.Movie,
+                            FlintIcons.Movie,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(36.dp),
@@ -187,7 +181,7 @@ fun MediaDownloaderPopup(
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                if (isAudio) Icons.Rounded.AudioFile else Icons.Rounded.Movie,
+                                                if (isAudio) FlintIcons.AudioFile else FlintIcons.Movie,
                                                 contentDescription = null,
                                                 tint = tint,
                                                 modifier = Modifier.size(20.dp),
@@ -216,7 +210,7 @@ fun MediaDownloaderPopup(
                                         modifier = Modifier.size(36.dp),
                                     ) {
                                         Icon(
-                                            Icons.Rounded.ContentCopy,
+                                            FlintIcons.ContentCopy,
                                             contentDescription = "Copy URL",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp),
@@ -235,7 +229,7 @@ fun MediaDownloaderPopup(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                         ) {
                                             Icon(
-                                                Icons.Rounded.Download,
+                                                FlintIcons.Download,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onPrimary,
                                                 modifier = Modifier.size(15.dp),

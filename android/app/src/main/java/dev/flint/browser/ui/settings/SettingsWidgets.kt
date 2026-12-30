@@ -1,6 +1,8 @@
 package dev.flint.browser.ui.settings
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,8 +31,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,25 +89,53 @@ fun SettingsDivider(hasLeadingIcon: Boolean = true) {
     )
 }
 
+/** Apple iOS Settings–inspired system badge colors. */
+object AppleIconColors {
+    val Blue = Color(0xFF007AFF)
+    val Indigo = Color(0xFF5856D6)
+    val Purple = Color(0xFFAF52DE)
+    val Pink = Color(0xFFFF2D55)
+    val Red = Color(0xFFFF3B30)
+    val Orange = Color(0xFFFF9500)
+    val Green = Color(0xFF34C759)
+    val Teal = Color(0xFF30B0C7)
+    val Gray = Color(0xFF8E8E93)
+}
+
 @Composable
 fun SettingIconBadge(
     icon: ImageVector,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
-    containerColor: Color = tint.copy(alpha = 0.12f),
+    tint: Color = AppleIconColors.Gray,
+    containerColor: Color = tint,
 ) {
-    Surface(
-        color = containerColor,
-        shape = RoundedCornerShape(9.dp),
-        modifier = Modifier.size(32.dp),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(18.dp),
+    val baseColor = if (containerColor == MaterialTheme.colorScheme.onSurface) {
+        AppleIconColors.Gray
+    } else {
+        containerColor
+    }
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(30.dp)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(baseColor, lerp(baseColor, Color.Black, 0.16f)),
+                ),
             )
-        }
+            .border(
+                width = 0.5.dp,
+                color = Color.White.copy(alpha = 0.22f),
+                shape = shape,
+            ),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(17.dp),
+        )
     }
 }
 
@@ -208,7 +240,7 @@ fun <T> SettingChoice(
                 )
                 Spacer(Modifier.width(4.dp))
                 Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
+                    imageVector = FlintIcons.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),

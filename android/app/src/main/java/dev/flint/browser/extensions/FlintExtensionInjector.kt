@@ -44,10 +44,18 @@ object FlintExtensionInjector {
                 val cssScript = """
                     (function(){
                         try {
-                            var s = document.createElement('style');
-                            s.setAttribute('data-flint-ext', ${JSONObject.quote(inj.extensionId)});
-                            s.textContent = $quotedCss;
-                            (document.head || document.documentElement).appendChild(s);
+                            var inject = function() {
+                                var target = document.head || document.documentElement;
+                                if (!target) return false;
+                                var s = document.createElement('style');
+                                s.setAttribute('data-flint-ext', ${JSONObject.quote(inj.extensionId)});
+                                s.textContent = $quotedCss;
+                                target.appendChild(s);
+                                return true;
+                            };
+                            if (!inject()) {
+                                document.addEventListener('DOMContentLoaded', inject, { once: true });
+                            }
                         } catch(e) {}
                     })();
                 """.trimIndent()
@@ -67,7 +75,6 @@ object FlintExtensionInjector {
         val quotedName = JSONObject.quote(extName)
         return """
             (function() {
-                'use strict';
                 var __extId = $quotedId;
                 var __bridge = window.$BRIDGE_NAME;
                 var GM_getValue = function(k, def) {
@@ -92,64 +99,73 @@ object FlintExtensionInjector {
                     } catch (e) { return null; }
                 };
                 var GM_info = { script: { name: $quotedName } };
-                var chrome = window.chrome || {};
-                if (!chrome.runtime) {
-                    chrome.runtime = {
-                        id: __extId,
-                        getURL: function(path) { return path || ''; },
-                        getManifest: function() { return { name: $quotedName }; },
-                        sendMessage: function() { return Promise.resolve(); },
-                        onMessage: { addListener: function() {}, removeListener: function() {} }
-                    };
-                }
-                if (!chrome.storage) {
-                    var localStore = {
-                        get: function(keys, cb) {
-                            var out = {};
-                            try {
-                                if (typeof keys === 'string') {
-                                    var v = GM_getValue(keys, undefined);
-                                    if (v !== undefined) out[keys] = v;
-                                } else if (Array.isArray(keys)) {
-                                    for (var i = 0; i < keys.length; i++) {
-                                        var v2 = GM_getValue(keys[i], undefined);
-                                        if (v2 !== undefined) out[keys[i]] = v2;
-                                    }
-                                } else if (keys && typeof keys === 'object') {
-                                    for (var k in keys) {
-                                        if (Object.prototype.hasOwnProperty.call(keys, k)) {
-                                            out[k] = GM_getValue(k, keys[k]);
-                                        }
+                var GM = {
+                    getValue: function(k, def) { return Promise.resolve(GM_getValue(k, def)); },
+                    setValue: function(k, v) { GM_setValue(k, v); return Promise.resolve(); },
+                    deleteValue: function(k) { GM_deleteValue(k); return Promise.resolve(); },
+                    addStyle: GM_addStyle,
+                    info: GM_info
+                };
+                var localStore = {
+                    get: function(keys, cb) {
+                        var out = {};
+                        try {
+                            if (typeof keys === 'string') {
+                                var v = GM_getValue(keys, undefined);
+                                if (v !== undefined) out[keys] = v;
+                            } else if (Array.isArray(keys)) {
+                                for (var i = 0; i < keys.length; i++) {
+                                    var v2 = GM_getValue(keys[i], undefined);
+                                    if (v2 !== undefined) out[keys[i]] = v2;
+                                }
+                            } else if (keys && typeof keys === 'object') {
+                                for (var k in keys) {
+                                    if (Object.prototype.hasOwnProperty.call(keys, k)) {
+                                        out[k] = GM_getValue(k, keys[k]);
                                     }
                                 }
-                            } catch (e) {}
-                            if (typeof cb === 'function') cb(out);
-                            return Promise.resolve(out);
-                        },
-                        set: function(items, cb) {
-                            try {
-                                if (items && typeof items === 'object') {
-                                    for (var k in items) {
-                                        if (Object.prototype.hasOwnProperty.call(items, k)) {
-                                            GM_setValue(k, items[k]);
-                                        }
+                            }
+                        } catch (e) {}
+                        if (typeof cb === 'function') cb(out);
+                        return Promise.resolve(out);
+                    },
+                    set: function(items, cb) {
+                        try {
+                            if (items && typeof items === 'object') {
+                                for (var k in items) {
+                                    if (Object.prototype.hasOwnProperty.call(items, k)) {
+                                        GM_setValue(k, items[k]);
                                     }
                                 }
-                            } catch (e) {}
-                            if (typeof cb === 'function') cb();
-                            return Promise.resolve();
-                        },
-                        remove: function(keys, cb) {
-                            try {
-                                var arr = Array.isArray(keys) ? keys : [keys];
-                                for (var i = 0; i < arr.length; i++) GM_deleteValue(arr[i]);
-                            } catch (e) {}
-                            if (typeof cb === 'function') cb();
-                            return Promise.resolve();
-                        }
-                    };
-                    chrome.storage = { local: localStore, sync: localStore };
-                }
+                            }
+                        } catch (e) {}
+                        if (typeof cb === 'function') cb();
+                        return Promise.resolve();
+                    },
+                    remove: function(keys, cb) {
+                        try {
+                            var arr = Array.isArray(keys) ? keys : [keys];
+                            for (var i = 0; i < arr.length; i++) GM_deleteValue(arr[i]);
+                        } catch (e) {}
+                        if (typeof cb === 'function') cb();
+                        return Promise.resolve();
+                    }
+                };
+                var __noopListener = { addListener: function() {}, removeListener: function() {}, hasListener: function() { return false; } };
+                var chrome = Object.assign({}, window.chrome || {});
+                chrome.runtime = {
+                    id: __extId,
+                    getURL: function(path) { return path || ''; },
+                    getManifest: function() { return { name: $quotedName }; },
+                    sendMessage: function() { return Promise.resolve(); },
+                    onMessage: __noopListener
+                };
+                chrome.extension = { getURL: chrome.runtime.getURL };
+                chrome.storage = { local: localStore, sync: localStore, session: localStore, onChanged: __noopListener };
+                chrome.i18n = {
+                    getMessage: function() { return ''; },
+                    getUILanguage: function() { return navigator.language || 'en'; }
+                };
                 try {
                     $userCode
                 } catch (err) {

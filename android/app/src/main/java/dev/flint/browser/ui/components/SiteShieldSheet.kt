@@ -11,13 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -89,7 +84,7 @@ fun SiteShieldSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(
-                    imageVector = if (isSecure) Icons.Filled.Lock else Icons.Filled.Warning,
+                    imageVector = if (isSecure) FlintIcons.Lock else FlintIcons.Warning,
                     contentDescription = if (isSecure) "Connection is secure" else "Connection is not secure",
                     tint = if (isSecure) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(20.dp),
@@ -136,7 +131,7 @@ fun SiteShieldSheet(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Shield,
+                            imageVector = FlintIcons.Shield,
                             contentDescription = null,
                             tint = if (shieldsEnabled) {
                                 MaterialTheme.colorScheme.primary
@@ -260,7 +255,7 @@ fun SiteShieldSheet(
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.ContentCopy,
+                        imageVector = FlintIcons.ContentCopy,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -272,7 +267,7 @@ fun SiteShieldSheet(
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Share,
+                        imageVector = FlintIcons.Share,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )

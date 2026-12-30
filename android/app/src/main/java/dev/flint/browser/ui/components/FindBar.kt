@@ -13,12 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -134,7 +130,7 @@ fun FindBar(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            Icons.Filled.Search,
+                            FlintIcons.Search,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
@@ -188,13 +184,13 @@ fun FindBar(
                 }
 
                 IconButton(onClick = { step(false) }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Previous match")
+                    Icon(FlintIcons.ChevronUp, contentDescription = "Previous match")
                 }
                 IconButton(onClick = { step(true) }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Next match")
+                    Icon(FlintIcons.ChevronDown, contentDescription = "Next match")
                 }
                 IconButton(onClick = { close() }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close find bar")
+                    Icon(FlintIcons.Close, contentDescription = "Close find bar")
                 }
             }
         }

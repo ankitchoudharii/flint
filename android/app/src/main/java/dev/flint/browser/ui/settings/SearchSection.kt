@@ -1,13 +1,10 @@
 package dev.flint.browser.ui.settings
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.flint.browser.data.SettingsRepository
+import dev.flint.browser.ui.icons.FlintIcons
 
 /**
  * Search: default search engine and omnibox suggestions toggle.
@@ -28,8 +25,8 @@ fun SearchSection() {
                 "ecosia" to "Ecosia",
                 "google" to "Google",
             ),
-            icon = Icons.Rounded.Search,
-            iconTint = Color(0xFF0A84FF),
+            icon = FlintIcons.Search,
+            iconTint = AppleIconColors.Blue,
             onSelect = { id -> SettingsRepository.update { it.copy(searchEngineId = id) } },
         )
         SettingsDivider()
@@ -37,8 +34,8 @@ fun SearchSection() {
             title = "Omnibox suggestions",
             subtitle = "Show history and bookmark matches while typing",
             checked = settings.searchSuggestions,
-            icon = Icons.Rounded.AutoAwesome,
-            iconTint = Color(0xFFAF52DE),
+            icon = FlintIcons.AutoAwesome,
+            iconTint = AppleIconColors.Purple,
             onChange = { v -> SettingsRepository.update { it.copy(searchSuggestions = v) } },
         )
     }

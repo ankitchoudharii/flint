@@ -30,6 +30,7 @@ data class InstalledExtension(
     val dirName: String,
     val contentScripts: List<ContentScriptRule>,
     val permissions: List<String> = emptyList(),
+    val storeId: String? = null,
     val installedAtMs: Long = System.currentTimeMillis(),
 )
 

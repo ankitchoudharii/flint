@@ -8,15 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Cookie
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Https
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PrivacyTip
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,8 +50,8 @@ fun PrivacySection() {
                 0 to "Standard",
                 2 to "Custom",
             ),
-            icon = Icons.Rounded.Shield,
-            iconTint = Color(0xFF0A84FF),
+            icon = FlintIcons.Shield,
+            iconTint = AppleIconColors.Blue,
             onSelect = { level -> SettingsRepository.update { it.copy(privacyLevel = level) } },
         )
         SettingsDivider()
@@ -71,8 +64,8 @@ fun PrivacySection() {
                 1 to "Balanced",
                 2 to "Full",
             ),
-            icon = Icons.Rounded.Block,
-            iconTint = Color(0xFFFF3B30),
+            icon = FlintIcons.Block,
+            iconTint = AppleIconColors.Red,
             onSelect = { tier -> SettingsRepository.update { it.copy(adBlockTier = tier) } },
         )
     }
@@ -82,8 +75,8 @@ fun PrivacySection() {
             title = "HTTPS-Only mode",
             subtitle = "Upgrade HTTP navigations to encrypted HTTPS",
             checked = settings.httpsOnly,
-            icon = Icons.Rounded.Https,
-            iconTint = Color(0xFF30D158),
+            icon = FlintIcons.Https,
+            iconTint = AppleIconColors.Green,
             onChange = { v -> SettingsRepository.update { it.copy(httpsOnly = v) } },
         )
         SettingsDivider()
@@ -91,8 +84,8 @@ fun PrivacySection() {
             title = "Block third-party cookies",
             subtitle = "Prevent cross-site tracking cookies in WebView",
             checked = settings.blockThirdPartyCookies,
-            icon = Icons.Rounded.Cookie,
-            iconTint = Color(0xFFFF9F0A),
+            icon = FlintIcons.Cookie,
+            iconTint = AppleIconColors.Orange,
             onChange = { v -> SettingsRepository.update { it.copy(blockThirdPartyCookies = v) } },
         )
         SettingsDivider()
@@ -100,8 +93,8 @@ fun PrivacySection() {
             title = "Send Do Not Track",
             subtitle = "Attach DNT and Global Privacy Control headers",
             checked = settings.sendDoNotTrack,
-            icon = Icons.Rounded.PrivacyTip,
-            iconTint = Color(0xFF5E5CE6),
+            icon = FlintIcons.PrivacyTip,
+            iconTint = AppleIconColors.Indigo,
             onChange = { v -> SettingsRepository.update { it.copy(sendDoNotTrack = v) } },
         )
         SettingsDivider()
@@ -109,15 +102,15 @@ fun PrivacySection() {
             title = "Lock private tabs",
             subtitle = "Require device PIN or biometrics when opening Private mode",
             checked = settings.lockPrivateTabs,
-            icon = Icons.Rounded.Lock,
-            iconTint = Color(0xFFAF52DE),
+            icon = FlintIcons.Lock,
+            iconTint = AppleIconColors.Purple,
             onChange = { v -> SettingsRepository.update { it.copy(lockPrivateTabs = v) } },
         )
         SettingsDivider()
         SettingAction(
             title = "Clear browsing data",
             subtitle = "History, cookies, and cached site storage",
-            icon = Icons.Rounded.DeleteOutline,
+            icon = FlintIcons.DeleteOutline,
             danger = true,
             onClick = { confirmClear = true },
         )

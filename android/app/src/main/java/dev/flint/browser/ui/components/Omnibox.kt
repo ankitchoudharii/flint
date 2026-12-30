@@ -23,18 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.NorthWest
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -195,10 +185,10 @@ fun Omnibox(
                 ) {
                     Icon(
                         imageVector = when {
-                            isPrivate && (isBlank || focused) -> Icons.Rounded.VisibilityOff
-                            isBlank || focused -> Icons.Rounded.Search
-                            isHttps -> Icons.Rounded.Lock
-                            else -> Icons.Rounded.LockOpen
+                            isPrivate && (isBlank || focused) -> FlintIcons.VisibilityOff
+                            isBlank || focused -> FlintIcons.Search
+                            isHttps -> FlintIcons.Lock
+                            else -> FlintIcons.LockOpen
                         },
                         contentDescription = when {
                             isPrivate -> "Private tab"
@@ -317,7 +307,7 @@ fun Omnibox(
                         modifier = Modifier.size(28.dp),
                     ) {
                         Icon(
-                            Icons.Rounded.Close,
+                            FlintIcons.Close,
                             contentDescription = "Clear",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
@@ -329,7 +319,7 @@ fun Omnibox(
                         modifier = Modifier.size(28.dp),
                     ) {
                         Icon(
-                            imageVector = if (isBookmarked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            imageVector = if (isBookmarked) FlintIcons.Star else FlintIcons.StarOutline,
                             contentDescription = if (isBookmarked) "Remove bookmark" else "Add bookmark",
                             tint = if (isBookmarked) MaterialTheme.colorScheme.onSurface
                             else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -388,9 +378,9 @@ private fun SuggestionRow(
     onFill: (() -> Unit)? = null,
 ) {
     val icon = when (suggestion.kind) {
-        SuggestionKind.HISTORY -> Icons.Rounded.History
-        SuggestionKind.BOOKMARK -> Icons.Rounded.Bookmark
-        SuggestionKind.SEARCH -> Icons.Rounded.Search
+        SuggestionKind.HISTORY -> FlintIcons.History
+        SuggestionKind.BOOKMARK -> FlintIcons.Bookmark
+        SuggestionKind.SEARCH -> FlintIcons.Search
     }
     val kindLabel = when (suggestion.kind) {
         SuggestionKind.HISTORY -> "History"
@@ -439,7 +429,7 @@ private fun SuggestionRow(
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.NorthWest,
+                    imageVector = FlintIcons.NorthWest,
                     contentDescription = "Fill URL",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),

@@ -12,14 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +32,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,11 +43,14 @@ import dev.flint.browser.extensions.InstalledExtension
 import kotlinx.coroutines.launch
 
 /**
- * Extensions & userscripts management: install `.crx`, `.zip` (manifest.json content scripts),
- * or `.user.js` files, create custom userscripts, toggle extensions, or uninstall them.
+ * Extensions & userscripts management: install from Chrome Web Store, `.crx`, `.zip`
+ * (manifest.json content scripts), or `.user.js` files, create custom userscripts,
+ * toggle extensions, or uninstall them.
  */
 @Composable
-fun ExtensionsSection() {
+fun ExtensionsSection(
+    onOpenChromeStore: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val extensions by ExtensionRepository.extensions.collectAsStateWithLifecycle()
@@ -60,6 +58,8 @@ fun ExtensionsSection() {
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var showNewScriptDialog by remember { mutableStateOf(false) }
+    var showStoreInstallDialog by remember { mutableStateOf(false) }
+    var storeInstalling by remember { mutableStateOf(false) }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -79,19 +79,37 @@ fun ExtensionsSection() {
     }
 
     SettingsSection("Extensions") {
+        if (onOpenChromeStore != null) {
+            SettingAction(
+                title = "Browse Chrome Web Store",
+                subtitle = "Open the store in Flint and tap Install on any extension",
+                icon = FlintIcons.Public,
+                iconTint = AppleIconColors.Blue,
+                onClick = onOpenChromeStore,
+            )
+            SettingsDivider()
+        }
         SettingAction(
-            title = "Install extension or userscript",
+            title = "Install from Chrome Web Store URL or ID",
+            subtitle = "Paste a chromewebstore.google.com link or 32-char ID",
+            icon = FlintIcons.Download,
+            iconTint = AppleIconColors.Indigo,
+            onClick = { showStoreInstallDialog = true },
+        )
+        SettingsDivider()
+        SettingAction(
+            title = "Install from file",
             subtitle = "Import .crx, .zip (manifest.json), or .user.js",
-            icon = Icons.Rounded.UploadFile,
-            iconTint = Color(0xFF00C7BE),
+            icon = FlintIcons.UploadFile,
+            iconTint = AppleIconColors.Teal,
             onClick = { filePicker.launch(arrayOf("*/*")) },
         )
         SettingsDivider()
         SettingAction(
             title = "New userscript",
             subtitle = "Write or paste a custom script for websites",
-            icon = Icons.Rounded.Add,
-            iconTint = Color(0xFF0A84FF),
+            icon = FlintIcons.Add,
+            iconTint = AppleIconColors.Green,
             onClick = { showNewScriptDialog = true },
         )
     }
@@ -151,6 +169,32 @@ fun ExtensionsSection() {
         }
     }
 
+    if (showStoreInstallDialog) {
+        ChromeStoreInstallDialog(
+            installing = storeInstalling,
+            onDismiss = { if (!storeInstalling) showStoreInstallDialog = false },
+            onInstall = { input ->
+                storeInstalling = true
+                scope.launch {
+                    val res = ExtensionRepository.installFromChromeWebStore(input)
+                    storeInstalling = false
+                    res.onSuccess { ext ->
+                        showStoreInstallDialog = false
+                        isError = false
+                        statusMessage = if (ext.contentScripts.isEmpty()) {
+                            "Installed \"${ext.name}\" (0 content rules — popup/background-only extensions aren't supported)"
+                        } else {
+                            "Installed \"${ext.name}\" (${ext.contentScripts.size} rule(s))"
+                        }
+                    }.onFailure { err ->
+                        isError = true
+                        statusMessage = err.message ?: "Failed to download from Chrome Web Store"
+                    }
+                }
+            },
+        )
+    }
+
     if (showNewScriptDialog) {
         NewUserscriptDialog(
             onDismiss = { showNewScriptDialog = false },
@@ -184,10 +228,10 @@ private fun InstalledExtensionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingIconBadge(
-            icon = if (ext.kind == ExtensionKind.CHROME_UNPACKED) Icons.Rounded.Extension
-            else Icons.Rounded.Code,
-            tint = if (ext.kind == ExtensionKind.CHROME_UNPACKED) Color(0xFF00C7BE)
-            else Color(0xFF5E5CE6),
+            icon = if (ext.kind == ExtensionKind.CHROME_UNPACKED) FlintIcons.Extension
+            else FlintIcons.Code,
+            tint = if (ext.kind == ExtensionKind.CHROME_UNPACKED) AppleIconColors.Teal
+            else AppleIconColors.Indigo,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -226,8 +270,13 @@ private fun InstalledExtensionRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val ruleText = if (ext.contentScripts.isEmpty()) {
+                "0 content rules (popup/background-only)"
+            } else {
+                "${ext.contentScripts.size} content rule(s)"
+            }
             Text(
-                text = "${ext.contentScripts.size} content rule(s)",
+                text = ruleText,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -242,7 +291,7 @@ private fun InstalledExtensionRow(
             modifier = Modifier.size(36.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
+                imageVector = FlintIcons.DeleteOutline,
                 contentDescription = "Remove ${ext.name}",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
@@ -302,6 +351,65 @@ private fun NewUserscriptDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun ChromeStoreInstallDialog(
+    installing: Boolean,
+    onDismiss: () -> Unit,
+    onInstall: (String) -> Unit,
+) {
+    var input by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Install from Chrome Web Store") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Paste a Chrome Web Store extension link or its 32-character extension ID.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text("Store URL or Extension ID") },
+                    placeholder = { Text("https://chromewebstore.google.com/detail/...") },
+                    singleLine = true,
+                    enabled = !installing,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (installing) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = "Downloading & extracting extension...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onInstall(input) },
+                enabled = !installing && input.isNotBlank(),
+            ) {
+                Text(if (installing) "Installing..." else "Install")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !installing) {
                 Text("Cancel")
             }
         },

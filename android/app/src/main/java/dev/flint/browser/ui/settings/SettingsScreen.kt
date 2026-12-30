@@ -24,17 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +45,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.flint.browser.extensions.ExtensionRepository
 import dev.flint.browser.ui.theme.TabletContentMaxWidth
 import dev.flint.browser.ui.theme.rememberIsTablet
 
@@ -65,44 +57,44 @@ private enum class SettingsCategory(
 ) {
     ALL(
         title = "All settings",
-        icon = Icons.Rounded.Tune,
-        iconTint = Color(0xFF64748B),
+        icon = FlintIcons.Tune,
+        iconTint = AppleIconColors.Gray,
         keywords = "",
     ),
     APPEARANCE(
         title = "Appearance",
-        icon = Icons.Rounded.Palette,
-        iconTint = Color(0xFF5E5CE6),
+        icon = FlintIcons.Palette,
+        iconTint = AppleIconColors.Indigo,
         keywords = "theme dark light dynamic color wallpaper address bar bottom top tab strip bookmarks bar text zoom",
     ),
     SEARCH(
         title = "Search",
-        icon = Icons.Rounded.Search,
-        iconTint = Color(0xFF0A84FF),
+        icon = FlintIcons.Search,
+        iconTint = AppleIconColors.Blue,
         keywords = "search engine duckduckgo startpage brave ecosia google omnibox suggestions",
     ),
     PRIVACY(
         title = "Privacy & Shield",
-        icon = Icons.Rounded.Shield,
-        iconTint = Color(0xFF30D158),
+        icon = FlintIcons.Shield,
+        iconTint = AppleIconColors.Green,
         keywords = "privacy shield adblock ad block filter https cookies do not track dnt clear history cache",
     ),
     DOWNLOADS_MEMORY(
         title = "Downloads & Memory",
-        icon = Icons.Rounded.Memory,
-        iconTint = Color(0xFFFF9F0A),
+        icon = FlintIcons.Memory,
+        iconTint = AppleIconColors.Orange,
         keywords = "downloads save ask memory saver sleep inactive tabs ram",
     ),
     EXTENSIONS(
         title = "Extensions",
-        icon = Icons.Rounded.Extension,
-        iconTint = Color(0xFF00C7BE),
+        icon = FlintIcons.Extension,
+        iconTint = AppleIconColors.Teal,
         keywords = "extensions chrome crx zip userscript tampermonkey scripts manifest",
     ),
     ABOUT(
         title = "About",
-        icon = Icons.Rounded.Info,
-        iconTint = Color(0xFFAF52DE),
+        icon = FlintIcons.Info,
+        iconTint = AppleIconColors.Purple,
         keywords = "about version engine rust webview flint",
     ),
 }
@@ -115,6 +107,7 @@ private enum class SettingsCategory(
 @Composable
 fun SettingsScreen(
     openExtensions: Boolean = false,
+    onOpenUrl: ((String) -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -160,7 +153,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(bottom = 10.dp),
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(FlintIcons.Back, contentDescription = "Back")
                     }
                     Text(
                         text = "Settings",
@@ -234,17 +227,21 @@ fun SettingsScreen(
                         if (matchingCategories.isEmpty()) {
                             EmptySearchState(searchQuery)
                         } else {
-                            matchingCategories.forEach { RenderCategory(it) }
+                            matchingCategories.forEach { RenderCategory(it, onOpenUrl) }
                         }
                     } else if (selectedCategory == SettingsCategory.ALL) {
                         AppearanceSection()
                         SearchSection()
                         PrivacySection()
                         DownloadsSection()
-                        ExtensionsSection()
+                        ExtensionsSection(
+                            onOpenChromeStore = onOpenUrl?.let { open ->
+                                { open(ExtensionRepository.CHROME_WEB_STORE_URL) }
+                            },
+                        )
                         AboutSection()
                     } else {
-                        RenderCategory(selectedCategory)
+                        RenderCategory(selectedCategory, onOpenUrl)
                     }
                     Spacer(Modifier.height(32.dp))
                 }
@@ -271,7 +268,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(FlintIcons.Back, contentDescription = "Back")
                     }
                     Text(
                         text = "Settings",
@@ -302,14 +299,18 @@ fun SettingsScreen(
                     if (matchingCategories.isEmpty()) {
                         EmptySearchState(searchQuery)
                     } else {
-                        matchingCategories.forEach { RenderCategory(it) }
+                        matchingCategories.forEach { RenderCategory(it, onOpenUrl) }
                     }
                 } else {
                     AppearanceSection()
                     SearchSection()
                     PrivacySection()
                     DownloadsSection()
-                    ExtensionsSection()
+                    ExtensionsSection(
+                        onOpenChromeStore = onOpenUrl?.let { open ->
+                            { open(ExtensionRepository.CHROME_WEB_STORE_URL) }
+                        },
+                    )
                     AboutSection()
                 }
                 Spacer(Modifier.height(32.dp))
@@ -319,14 +320,21 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun RenderCategory(category: SettingsCategory) {
+private fun RenderCategory(
+    category: SettingsCategory,
+    onOpenUrl: ((String) -> Unit)? = null,
+) {
     when (category) {
         SettingsCategory.ALL -> {}
         SettingsCategory.APPEARANCE -> AppearanceSection()
         SettingsCategory.SEARCH -> SearchSection()
         SettingsCategory.PRIVACY -> PrivacySection()
         SettingsCategory.DOWNLOADS_MEMORY -> DownloadsSection()
-        SettingsCategory.EXTENSIONS -> ExtensionsSection()
+        SettingsCategory.EXTENSIONS -> ExtensionsSection(
+            onOpenChromeStore = onOpenUrl?.let { open ->
+                { open(ExtensionRepository.CHROME_WEB_STORE_URL) }
+            },
+        )
         SettingsCategory.ABOUT -> AboutSection()
     }
 }
@@ -347,7 +355,7 @@ private fun SettingsSearchField(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             Icon(
-                Icons.Rounded.Search,
+                FlintIcons.Search,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
@@ -374,7 +382,7 @@ private fun SettingsSearchField(
             }
             if (query.isNotEmpty()) {
                 Icon(
-                    Icons.Rounded.Close,
+                    FlintIcons.Close,
                     contentDescription = "Clear search",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier

@@ -16,6 +16,8 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
@@ -34,6 +36,10 @@ object ExtensionRepository {
     private const val STORAGE_PREFS = "flint_ext_storage"
     private const val REGISTRY_FILE = "registry.json"
     private const val MAX_ARCHIVE_BYTES = 24 * 1024 * 1024 // 24 MiB safety cap
+    const val CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/"
+    private val STORE_ID_ONLY_REGEX = Regex("^[a-p]{32}$", RegexOption.IGNORE_CASE)
+    private val STORE_URL_ID_REGEX = Regex("/detail/(?:[^/]+/)?([a-p]{32})(?:[/?#]|$)", RegexOption.IGNORE_CASE)
+    private val QUERY_ID_REGEX = Regex("[?&]id=([a-p]{32})(?:[&#]|$)", RegexOption.IGNORE_CASE)
 
     private var rootDir: File? = null
     private var storagePrefs: SharedPreferences? = null
@@ -53,6 +59,78 @@ object ExtensionRepository {
     }
 
     fun hasEnabledExtensions(): Boolean = _extensions.value.any { it.enabled }
+
+    fun isStoreExtensionInstalled(storeId: String): Boolean =
+        _extensions.value.any { it.storeId.equals(storeId, ignoreCase = true) }
+
+    /**
+     * Extracts a 32-character Chrome Web Store extension ID from a store URL or raw ID string.
+     */
+    fun extractChromeStoreId(urlOrId: String?): String? {
+        val trimmed = urlOrId?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        if (STORE_ID_ONLY_REGEX.matches(trimmed)) return trimmed.lowercase()
+        val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase().orEmpty()
+        val isStoreHost = host == "chromewebstore.google.com" ||
+            (host == "chrome.google.com" && (uri.path?.startsWith("/webstore") == true))
+        if (!isStoreHost) return null
+        val pathMatch = STORE_URL_ID_REGEX.find(uri.path.orEmpty())
+        if (pathMatch != null) return pathMatch.groupValues[1].lowercase()
+        val queryMatch = QUERY_ID_REGEX.find(trimmed)
+        return queryMatch?.groupValues?.get(1)?.lowercase()
+    }
+
+    /**
+     * Downloads a `.crx` extension directly from the Chrome Web Store and installs it.
+     */
+    suspend fun installFromChromeWebStore(urlOrId: String): Result<InstalledExtension> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val base = rootDir ?: throw IllegalStateException("ExtensionRepository not initialized")
+                val storeId = extractChromeStoreId(urlOrId)
+                    ?: throw IllegalArgumentException("Enter a valid Chrome Web Store URL or 32-character extension ID")
+                val crxUrl = "https://clients2.google.com/service/update2/crx" +
+                    "?response=redirect&prodversion=131.0.0.0&acceptformat=crx2,crx3" +
+                    "&x=id%3D${storeId}%26installsource%3Dondemand%26uc"
+                val rawBytes = downloadBytesWithRedirects(crxUrl)
+                installArchive(base, rawBytes, "$storeId.crx", storeId = storeId)
+            }
+        }
+
+    private fun downloadBytesWithRedirects(startUrl: String, maxRedirects: Int = 6): ByteArray {
+        var currentUrl = startUrl
+        repeat(maxRedirects + 1) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                )
+            }
+            try {
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location")
+                        ?: throw IllegalStateException("Redirect without Location header")
+                    currentUrl = URL(URL(currentUrl), location).toString()
+                    return@repeat
+                }
+                if (code == 204) {
+                    throw IllegalArgumentException("Extension not available for download on Chrome Web Store")
+                }
+                if (code !in 200..299) {
+                    throw IllegalStateException("Chrome Web Store download failed (HTTP $code)")
+                }
+                return conn.inputStream.use { readBounded(it, MAX_ARCHIVE_BYTES) }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw IllegalStateException("Too many redirects downloading extension")
+    }
 
     fun setEnabled(id: String, enabled: Boolean) {
         _extensions.update { list ->
@@ -254,7 +332,12 @@ object ExtensionRepository {
         return ext
     }
 
-    private fun installArchive(base: File, rawBytes: ByteArray, displayName: String): InstalledExtension {
+    private fun installArchive(
+        base: File,
+        rawBytes: ByteArray,
+        displayName: String,
+        storeId: String? = null,
+    ): InstalledExtension {
         val zipBytes = unwrapCrxIfNeeded(rawBytes)
         val id = UUID.randomUUID().toString().take(12)
         val dirName = "ext_$id"
@@ -323,6 +406,7 @@ object ExtensionRepository {
                 dirName = dirName,
                 contentScripts = rules,
                 permissions = permissions,
+                storeId = storeId,
             )
             addExtension(ext)
             return ext
@@ -333,10 +417,25 @@ object ExtensionRepository {
     }
 
     private fun addExtension(ext: InstalledExtension) {
+        val replaced = if (ext.storeId != null) {
+            _extensions.value.filter { it.storeId.equals(ext.storeId, ignoreCase = true) }
+        } else {
+            emptyList()
+        }
         _extensions.update { list ->
-            val updated = list + ext
+            val filtered = if (ext.storeId != null) {
+                list.filterNot { it.storeId.equals(ext.storeId, ignoreCase = true) }
+            } else {
+                list
+            }
+            val updated = filtered + ext
             saveRegistry(updated)
             updated
+        }
+        for (old in replaced) {
+            val prefix = "${old.dirName}/"
+            fileCache.keys.filter { it.startsWith(prefix) }.forEach { fileCache.remove(it) }
+            rootDir?.let { File(it, old.dirName).deleteRecursively() }
         }
     }
 
@@ -437,8 +536,8 @@ object ExtensionRepository {
         val parsedUrl = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         val uScheme = parsedUrl.scheme?.lowercase() ?: return false
         val uHost = parsedUrl.host?.lowercase() ?: return false
-        val uPath = (parsedUrl.encodedPath ?: "/") +
-            (parsedUrl.encodedQuery?.let { "?$it" } ?: "")
+        val rawPath = parsedUrl.encodedPath.orEmpty().ifEmpty { "/" }
+        val uPath = rawPath + (parsedUrl.encodedQuery?.let { "?$it" } ?: "")
 
         val schemeSep = p.indexOf("://")
         if (schemeSep < 0) {
@@ -523,6 +622,7 @@ object ExtensionRepository {
                             dirName = o.getString("dirName"),
                             contentScripts = rules,
                             permissions = jsonStringList(o.optJSONArray("permissions")),
+                            storeId = o.optString("storeId", "").takeIf { it.isNotBlank() },
                             installedAtMs = o.optLong("installedAtMs", 0L),
                         ),
                     )
@@ -559,6 +659,7 @@ object ExtensionRepository {
                     put("dirName", ext.dirName)
                     put("contentScripts", csArr)
                     put("permissions", JSONArray(ext.permissions))
+                    if (ext.storeId != null) put("storeId", ext.storeId)
                     put("installedAtMs", ext.installedAtMs)
                 },
             )

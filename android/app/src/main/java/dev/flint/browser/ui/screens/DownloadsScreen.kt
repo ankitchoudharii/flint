@@ -35,25 +35,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FolderZip
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.FilterChip
+import dev.flint.browser.ui.icons.FlintIcons
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -169,7 +152,7 @@ fun DownloadsScreen(
         ) {
             if (!isPopup) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(FlintIcons.Back, contentDescription = "Back")
                 }
             } else {
                 Surface(
@@ -179,7 +162,7 @@ fun DownloadsScreen(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            Icons.Rounded.Download,
+                            FlintIcons.Download,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(18.dp),
@@ -223,7 +206,7 @@ fun DownloadsScreen(
                     modifier = Modifier.size(38.dp),
                 ) {
                     Icon(
-                        if (searchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
+                        if (searchVisible) FlintIcons.Close else FlintIcons.Search,
                         contentDescription = if (searchVisible) "Close search" else "Search downloads",
                         modifier = Modifier.size(20.dp),
                     )
@@ -238,7 +221,7 @@ fun DownloadsScreen(
 
             if (isPopup) {
                 IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close downloads")
+                    Icon(FlintIcons.Close, contentDescription = "Close downloads")
                 }
             }
         }
@@ -258,7 +241,7 @@ fun DownloadsScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Icon(
-                        Icons.Rounded.Search,
+                        FlintIcons.Search,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -285,7 +268,7 @@ fun DownloadsScreen(
                     }
                     if (query.isNotEmpty()) {
                         Icon(
-                            Icons.Rounded.Close,
+                            FlintIcons.Close,
                             contentDescription = "Clear",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
@@ -381,7 +364,7 @@ private fun EmptyState(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    Icons.Rounded.Download,
+                    FlintIcons.Download,
                     contentDescription = null,
                     modifier = Modifier.size(30.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -526,7 +509,7 @@ private fun DownloadCard(item: DownloadItem) {
                 if (canOpen) {
                     ActionPill(
                         label = "Open",
-                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        icon = FlintIcons.OpenInNew,
                         onClick = { openOrShare(context, item.publicUri, item.localPath, share = false) },
                     )
                     Spacer(Modifier.width(6.dp))
@@ -535,7 +518,7 @@ private fun DownloadCard(item: DownloadItem) {
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
-                            Icons.Rounded.Share,
+                            FlintIcons.Share,
                             contentDescription = "Share",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
@@ -545,7 +528,7 @@ private fun DownloadCard(item: DownloadItem) {
                 if (item.state == DownloadState.Failed || item.state == DownloadState.Cancelled) {
                     ActionPill(
                         label = "Retry",
-                        icon = Icons.Rounded.Refresh,
+                        icon = FlintIcons.Refresh,
                         onClick = { DownloadCoordinator.retry(item.id) },
                     )
                     Spacer(Modifier.width(6.dp))
@@ -553,7 +536,7 @@ private fun DownloadCard(item: DownloadItem) {
                 if (active) {
                     ActionPill(
                         label = if (item.state == DownloadState.Downloading) "Pause" else "Resume",
-                        icon = if (item.state == DownloadState.Downloading) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        icon = if (item.state == DownloadState.Downloading) FlintIcons.Pause else FlintIcons.PlayArrow,
                         onClick = {
                             if (item.state == DownloadState.Downloading) {
                                 DownloadCoordinator.pause(item.id)
@@ -568,7 +551,7 @@ private fun DownloadCard(item: DownloadItem) {
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
-                            Icons.Rounded.Close,
+                            FlintIcons.Close,
                             contentDescription = "Cancel",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
@@ -580,7 +563,7 @@ private fun DownloadCard(item: DownloadItem) {
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
-                            Icons.Rounded.DeleteOutline,
+                            FlintIcons.DeleteOutline,
                             contentDescription = "Remove",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
@@ -647,37 +630,37 @@ private data class FileBadgeStyle(
 private fun badgeStyleForFileName(name: String): FileBadgeStyle {
     return when (name.substringAfterLast('.', "").lowercase()) {
         "png", "jpg", "jpeg", "gif", "webp", "svg", "heic" -> FileBadgeStyle(
-            Icons.Rounded.Image,
+            FlintIcons.Image,
             Color(0xFF5E5CE6).copy(alpha = 0.14f),
             Color(0xFF5E5CE6),
         )
         "mp4", "mkv", "webm", "mov", "avi" -> FileBadgeStyle(
-            Icons.Rounded.VideoFile,
+            FlintIcons.VideoFile,
             Color(0xFFAF52DE).copy(alpha = 0.14f),
             Color(0xFFAF52DE),
         )
         "mp3", "wav", "ogg", "flac", "m4a", "aac" -> FileBadgeStyle(
-            Icons.Rounded.AudioFile,
+            FlintIcons.AudioFile,
             Color(0xFFFF2D55).copy(alpha = 0.14f),
             Color(0xFFFF2D55),
         )
         "pdf", "doc", "docx", "txt", "md", "csv", "xls", "xlsx", "ppt", "epub" -> FileBadgeStyle(
-            Icons.Rounded.Description,
+            FlintIcons.Description,
             Color(0xFF0A84FF).copy(alpha = 0.14f),
             Color(0xFF0A84FF),
         )
         "zip", "rar", "7z", "tar", "gz", "xz" -> FileBadgeStyle(
-            Icons.Rounded.FolderZip,
+            FlintIcons.FolderZip,
             Color(0xFFFF9F0A).copy(alpha = 0.14f),
             Color(0xFFD97706),
         )
         "apk" -> FileBadgeStyle(
-            Icons.Rounded.Android,
+            FlintIcons.Android,
             Color(0xFF30D158).copy(alpha = 0.14f),
             Color(0xFF16A34A),
         )
         else -> FileBadgeStyle(
-            Icons.AutoMirrored.Rounded.InsertDriveFile,
+            FlintIcons.InsertDriveFile,
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurface,
         )
